@@ -1,3 +1,4 @@
+import { Objective } from "../game";
 import { GameMap, type City } from "../game-map";
 import { createRouteLink } from "./route-link";
 
@@ -15,7 +16,7 @@ const cities = {
   cadiz: { name: "Cadiz" },
   barcelona: { name: "Barcelona" },
   marseille: { name: "Marseille" },
-  roma: { name: "Roma" },
+  rome: { name: "Rome" },
   palermo: { name: "Palermo" },
   brindisi: { name: "Brindisi" },
   athens: { name: "Athens" },
@@ -95,13 +96,13 @@ export const europeMap = new GameMap([
 
   { ...link("amsterdam", "esen", 3), type: "regular", color: "yellow" },
   { ...link("marseille", "zurich", 3), type: "underground", color: "pink" },
-  { ...link("marseille", "roma", 4), type: "underground", color: "grey" },
+  { ...link("marseille", "rome", 4), type: "underground", color: "grey" },
 
   { ...link("zurich", "venice", 2), type: "underground", color: "green" },
   { ...link("zurich", "munich", 2), type: "underground", color: "yellow" },
   { ...link("munich", "venice", 2), type: "underground", color: "blue" },
   { ...link("munich", "frankfurt", 2), type: "regular", color: "pink" },
-  { ...link("venice", "roma", 2), type: "regular", color: "black" },
+  { ...link("venice", "rome", 2), type: "regular", color: "black" },
   { ...link("esen", "frankfurt", 2), type: "regular", color: "green" },
   { ...link("esen", "berlin", 2), type: "regular", color: "blue" },
 
@@ -121,8 +122,8 @@ export const europeMap = new GameMap([
 
   { ...link("zagreb", "budapest", 2), type: "regular", color: "orange" },
   { ...link("zagreb", "sarajevo", 3), type: "regular", color: "red" },
-  { ...link("roma", "brindisi", 2), type: "regular", color: "white" },
-  { ...link("roma", "palermo", 4), type: "ferry", color: "grey", requiredLocomotives: 1 },
+  { ...link("rome", "brindisi", 2), type: "regular", color: "white" },
+  { ...link("rome", "palermo", 4), type: "ferry", color: "grey", requiredLocomotives: 1 },
   { ...link("palermo", "brindisi", 4), type: "ferry", color: "grey", requiredLocomotives: 1 },
   { ...link("brindisi", "athens", 4), type: "ferry", color: "grey", requiredLocomotives: 1 },
   { ...link("palermo", "smyrna", 6), type: "ferry", color: "grey", requiredLocomotives: 2 },
@@ -180,3 +181,61 @@ export const europeMap = new GameMap([
   { ...link("sevastopol", "rostov", 4), type: "grey", color: "grey" },
   { ...link("vienna", "warsaw", 4), type: "regular", color: "blue" },
 ]);
+
+export const europeObjectives: Array<Objective> = [
+  { endpoints: [cities.cadiz, cities.stockholm], points: 21 },
+  { endpoints: [cities.edinburgh, cities.athens], points: 21 },
+  { endpoints: [cities.copenhagen, cities.erzurum], points: 21 },
+  { endpoints: [cities.brest, cities.petrograd], points: 20 },
+  { endpoints: [cities.lisbon, cities.danzig], points: 20 },
+  { endpoints: [cities.palermo, cities.moscow], points: 20 },
+
+  { endpoints: [cities.athens, cities.ancora], points: 5 },
+  { endpoints: [cities.budapest, cities.sofia], points: 5 },
+  { endpoints: [cities.frankfurt, cities.copenhagen], points: 5 },
+  { endpoints: [cities.rostov, cities.erzurum], points: 5 },
+  { endpoints: [cities.sofia, cities.smyrna], points: 5 },
+  
+  { endpoints: [cities.kiev, cities.petrograd], points: 6 },
+  { endpoints: [cities.warsaw, cities.smolensk], points: 6 },
+  { endpoints: [cities.zagreb, cities.brindisi], points: 6 },
+  { endpoints: [cities.zurich, cities.brindisi], points: 6 },
+  { endpoints: [cities.zurich, cities.budapest], points: 6 },
+
+  { endpoints: [cities.amsterdam, cities.pamplona], points: 7 },
+  { endpoints: [cities.brest, cities.marseille], points: 7 },
+  { endpoints: [cities.edinburgh, cities.paris], points: 7 },
+  { endpoints: [cities.london, cities.berlin], points: 7 },
+  { endpoints: [cities.paris, cities.zagreb], points: 7 },
+
+  { endpoints: [cities.barcelona, cities.brussels], points: 8 },
+  { endpoints: [cities.barcelona, cities.munich], points: 8 },
+  { endpoints: [cities.berlin, cities.bucarest], points: 8 },
+  { endpoints: [cities.brest, cities.venice], points: 8 },
+  { endpoints: [cities.kiev, cities.sochi], points: 8 },
+  { endpoints: [cities.madrid, cities.dieppe], points: 8 },
+  { endpoints: [cities.madrid, cities.zurich], points: 8 },
+  { endpoints: [cities.marseille, cities.esen], points: 8 },
+  { endpoints: [cities.palermo, cities.constantinople], points: 8 },
+  { endpoints: [cities.paris, cities.vienna], points: 8 },
+  { endpoints: [cities.rome, cities.smyrna], points: 8 },
+  { endpoints: [cities.sarajevo, cities.sevastopol], points: 8 },
+  { endpoints: [cities.smolensk, cities.rostov], points: 8 },
+
+  { endpoints: [cities.berlin, cities.rome], points: 9 },
+  { endpoints: [cities.brussels, cities.danzig], points: 9 },
+
+  { endpoints: [cities.ancora, cities.kharkov], points: 10 },
+  { endpoints: [cities.esen, cities.kiev], points: 10 },
+  { endpoints: [cities.london, cities.vienna], points: 10 },
+  { endpoints: [cities.riga, cities.bucarest], points: 10 },
+  { endpoints: [cities.venice, cities.constantinople], points: 10 },
+
+  { endpoints: [cities.athens, cities.vilnius], points: 11 },
+  { endpoints: [cities.stockholm, cities.vienna], points: 11 },
+
+  { endpoints: [cities.amsterdam, cities.vilnius], points: 12 },
+  { endpoints: [cities.berlin, cities.moscow], points: 12 },
+
+  { endpoints: [cities.frankfurt, cities.smolensk], points: 13 },
+]
