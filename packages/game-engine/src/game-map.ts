@@ -111,6 +111,8 @@ function endgameRules(overrides?: Partial<EndgameRules>): EndgameRules {
 
 /** Rules that vary by board alongside its route layout. */
 interface GameMapOptions {
+  /** Maximum number of seats the board supports. Omit for an uncapped table. */
+  readonly maxPlayers?: number;
   /** Target size of the face-up train card row. Defaults to zero. */
   readonly visibleTrainCardCount?: number;
   /** Number of visible locomotives that triggers a market reshuffle. Defaults to three for rows of at least three. */
@@ -125,6 +127,8 @@ interface GameMapOptions {
 
 /** A validated network of routes together with the rules specific to its board. */
 export class GameMap {
+  /** Maximum number of players who may start a game on this board. */
+  readonly maxPlayers?: number;
   /** Every physical track on the board, including parallel tracks. */
   readonly routes: readonly Route[];
   /** Number of visible train cards to offer when the supply permits. */
@@ -141,8 +145,12 @@ export class GameMap {
   /** Copy the routes and board settings after checking connectivity, route costs, and configuration bounds. */
   constructor(routes: readonly Route[], {
     visibleTrainCardCount = 0, locomotiveResetCount = visibleTrainCardCount >= 3 ? 3 : undefined,
-    longObjectivePoints = [], stationRules, endgame,
+    longObjectivePoints = [], stationRules, endgame, maxPlayers,
   }: GameMapOptions = {}) {
+    if (maxPlayers !== undefined && (!Number.isSafeInteger(maxPlayers) || maxPlayers < 1)) {
+      throw new RangeError("The player limit must be a positive integer.");
+    }
+    this.maxPlayers = maxPlayers;
     if (!Number.isSafeInteger(visibleTrainCardCount) || visibleTrainCardCount < 0) {
       throw new RangeError("Visible train card count must be a non-negative integer.");
     }

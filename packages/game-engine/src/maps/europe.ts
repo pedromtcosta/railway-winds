@@ -184,6 +184,7 @@ export const europeMap = new GameMap([
   { ...link("sevastopol", "rostov", 4), type: "grey", color: "grey" },
   { ...link("vienna", "warsaw", 4), type: "regular", color: "blue" },
 ], {
+  maxPlayers: 5,
   visibleTrainCardCount: 5,
   locomotiveResetCount: 3,
   longObjectivePoints: [20, 21],

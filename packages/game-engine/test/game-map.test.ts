@@ -25,6 +25,14 @@ test("the visible train card count defaults to zero and must be a non-negative i
   }
 });
 
+test("a map can set a positive whole player limit", () => {
+  // A one-seat board is valid. Zero, fractional, and infinite limits cannot describe a table.
+  expect(new GameMap([], { maxPlayers: 1 }).maxPlayers).toBe(1);
+  for (const maxPlayers of [0, -1, 1.5, Infinity]) {
+    expect(() => new GameMap([], { maxPlayers })).toThrow(/player limit/);
+  }
+});
+
 test("a single route preserves its city references", () => {
   const map = new GameMap([route("ab", a, b)]);
   // A route should point to the same city objects the map builder supplied.

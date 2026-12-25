@@ -139,31 +139,45 @@ export class Deck<T extends Card> {
   }
 
   /**
-   * Return drawn cards to the live pile and shuffle the whole pile. For a constrained redeal,
-   * move excess matches out of the opening row and return the number of cards that can be shown.
+   * Return drawn cards and shuffle the whole pile. With a row limit, repeat ordinary shuffles
+   * until the top row is legal. If a full row is impossible, deal the largest legal row.
    */
   reshuffleDrawn(cards: readonly T[], rowLimit?: RowLimit<T>): number {
     this.#validateDiscard(cards);
-    let available = this.#drawPile.length + cards.length;
-    this.#shuffle([...this.#drawPile, ...cards], [], order => {
-      if (!rowLimit) return;
-      const row: T[] = [];
-      const rest: T[] = [];
-      let matching = 0;
-      for (const card of order) {
-        const match = rowLimit.matches(card);
-        if (row.length < rowLimit.size && (!match || matching < rowLimit.maximum)) {
-          row.push(card);
-          if (match) matching++;
-        } else {
-          rest.push(card);
-        }
-      }
-      available = row.length;
-      order.splice(0, order.length, ...row, ...rest);
+    return this.transaction(() => {
+      const pool = [...this.#drawPile, ...cards];
+      let available = pool.length;
+      if (rowLimit) available = this.#shuffleForRow(pool, rowLimit);
+      else this.#shuffle(pool, []);
+      for (const card of cards) this.#deck.delete(card);
+      return available;
     });
-    for (const card of cards) this.#deck.delete(card);
-    return available;
+  }
+
+  /** Record every full-pile redeal, including rejected orders. */
+  #shuffleForRow(pool: T[], { matches, maximum, size }: RowLimit<T>): number {
+    const unrestricted = pool.filter(card => !matches(card));
+    const available = Math.min(size, pool.length, unrestricted.length + maximum);
+    if (available < size) {
+      this.#shuffle(pool, [], order => {
+        // Every unrestricted card fits. Preserve the shuffled order within the row and the hidden pile.
+        const hidden = new Set(order.filter(matches).slice(maximum));
+        const row = order.filter(card => !hidden.has(card));
+        order.splice(0, order.length, ...row, ...hidden);
+      });
+      return available;
+    }
+
+    this.#shuffle(pool, []);
+    while (this.#drawPile.slice(0, size).filter(matches).length > maximum) {
+      // A full shuffle is uniform from any input order. Arrange the next input so even a
+      // deterministic source repeating the previous swaps would now produce a legal row.
+      const legalOrder = unrestricted.concat(pool.filter(matches));
+      const replacement = new Map(this.#drawPile.map((card, index) => [card, legalOrder[index]]));
+      pool = pool.map(card => replacement.get(card)!);
+      this.#shuffle(pool, []);
+    }
+    return size;
   }
 
   /** Require distinct physical cards currently outside the piles. */

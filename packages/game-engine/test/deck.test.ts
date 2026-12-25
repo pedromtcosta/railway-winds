@@ -50,6 +50,30 @@ test("a short draw pile stays on top of the shuffled discards, including in the 
   expect(deck.draw(2)).toEqual([c, a]);
 });
 
+test("a repeated market reset accepts every legal permutation with the same odds", () => {
+  const pool = ["L1", "L2", "red", "blue"].map(id => ({ id }));
+  const matches = (card: { id: string }) => card.id.startsWith("L");
+  const accepted = new Set<string>();
+  let rejected = 0;
+  // Force an invalid two-locomotive row, then try all 4 × 3 × 2 equally likely shuffle choices.
+  for (let fourth = 0; fourth < 4; fourth++) {
+    for (let third = 0; third < 3; third++) {
+      for (let second = 0; second < 2; second++) {
+        const choices = [3, 2, 1, 3, 2, 1, fourth, third, second];
+        const deck = new Deck(pool, { randomIndex: upper => choices.shift() ?? keepOrder(upper) });
+        expect(deck.reshuffleDrawn(deck.draw(4), { size: 2, maximum: 1, matches })).toBe(2);
+        const order = deck.draw(4);
+        expect(order.slice(0, 2).filter(matches).length).toBeLessThan(2);
+        if (deck.state.shuffleHashes.length === 3) accepted.add(order.map(card => card.id).join(","));
+        else rejected++;
+      }
+    }
+  }
+  // Each of the 20 legal orders appeared once. All four orders starting with two locomotives needed another shuffle.
+  expect(accepted.size).toBe(20);
+  expect(rejected).toBe(4);
+});
+
 test("drawing the exact remainder defers recycling until the next draw", () => {
   const deck = new Deck(cards, { randomIndex: keepOrder });
   const originalHash = deck.state.lastShuffleHash;

@@ -68,6 +68,27 @@ test("each map defines its long tickets; surplus long tickets can be exchanged f
   }
 });
 
+test("all five Europe players can replace four tickets, and a sixth seat is rejected before dealing", () => {
+  const seats = ["A", "B", "C", "D", "E"];
+  const game = createGame(seats, { randomIndex: n => n - 1 });
+  // Every seat exchanges its entire opening hand. Even the last seat receives four fresh tickets.
+  const dealt = new Set(seats.flatMap(id => game.hand(id).objectives.map(ticket => ticket.id)));
+  for (const id of seats) {
+    game.replaceObjectives(id, game.hand(id).objectives.map(ticket => ticket.id));
+    const fresh = game.hand(id).objectives.map(ticket => ticket.id);
+    expect(fresh).toHaveLength(4);
+    for (const ticket of fresh) {
+      expect(dealt.has(ticket)).toBe(false);
+      dealt.add(ticket);
+    }
+    game.keepObjectives(id, fresh.slice(0, 2));
+  }
+  expect(game.currentPlayerId).toBe("A");
+  const six = [...seats, "F"];
+  expect(() => createGame(six, { randomIndex: () => { throw new Error("Shuffle started."); } })).toThrow(/at most 5 players/);
+  expect(createGame(six, { map: new GameMap([]) }).playerIds).toEqual(six);
+});
+
 test("a third face-up locomotive brings in discards when needed and records every resulting order", () => {
   const map = new GameMap([track], { visibleTrainCardCount: 5 });
   const supply = trains("red", "red", "red", "red", "locomotive", "locomotive", "red", "blue", "blue", "locomotive");
@@ -81,7 +102,7 @@ test("a third face-up locomotive brings in discards when needed and records ever
   const hand = game.hand("a");
   const row = game.visibleTrainCards;
   // Buying 6 would reveal the third locomotive. A failed reset must roll back the purchase and its refill.
-  swapsUntilFailure = 5; // Fail after the first reset and discard recycle have both produced digests.
+  swapsUntilFailure = 10; // Fail during the retry, after a reset, a recycle, and another rejected shuffle.
   expect(() => game.purchaseTrainCard("a", "6")).toThrow(/shuffle/);
   expect(game.trainDeck).toEqual(before);
   expect(game.visibleTrainCards).toEqual(row);
@@ -90,21 +111,22 @@ test("a third face-up locomotive brings in discards when needed and records ever
   swapsUntilFailure = undefined;
   game.purchaseTrainCard("a", "6");
   // Card 0 was paid for the route. Only recycling it makes a full legal replacement row possible.
-  expect(game.visibleTrainCards.map(card => card.id)).toEqual(["0", "4", "5", "7", "8"]);
+  expect(game.visibleTrainCards.map(card => card.id)).toEqual(["0", "7", "8", "4", "5"]);
   expect(game.trainDeck.discardCount).toBe(0);
   const hashes = [
-    digest(0, 1, 2, 3, 4, 5, 6, 7, 8, 9), digest(4, 5, 9, 7, 8), digest(4, 5, 9, 7, 8, 0), digest(0, 4, 5, 7, 8, 9),
+    digest(0, 1, 2, 3, 4, 5, 6, 7, 8, 9), digest(4, 5, 9, 7, 8), digest(4, 5, 9, 7, 8, 0),
+    digest(0, 4, 5, 9, 7, 8), digest(0, 7, 8, 4, 5, 9),
   ];
   expect(game.trainDeck.shuffleHashes).toEqual(hashes);
-  expect(game.shuffleHistory.map(event => event.deck)).toEqual(["train", "objective", "train", "train", "train"]);
+  expect(game.shuffleHistory.map(event => event.deck)).toEqual(["train", "objective", "train", "train", "train", "train"]);
   expect(game.shuffleHistory.filter(event => event.deck === "train").map(event => event.hash)).toEqual(hashes);
   expect(game.trainCardPicksRemaining).toBe(1);
   expect(game.drawTrainCard("a").id).toBe("9");
   expect(game.trainDeck.lastShuffleHash).toBe(hashes.at(-1)!);
 });
 
-test("a short market keeps excess locomotives available for blind draws and fills once colors are paid", () => {
-  const route: Route = { ...track, length: 3 };
+test.each([1, 3])("a short market recycles a payment of %i colored cards and shows the largest legal row", cost => {
+  const route: Route = { ...track, length: cost };
   const map = new GameMap([route], { visibleTrainCardCount: 5 });
   const supply = trains("red", "red", "red", "red", "locomotive", "locomotive", "locomotive", "locomotive", "locomotive");
   const game = createGame(["a"], { map, trainCards: supply, randomIndex: n => n - 1 });
@@ -113,9 +135,10 @@ test("a short market keeps excess locomotives available for blind draws and fill
   expect(game.visibleTrainCards).toHaveLength(2);
   expect(game.trainDeck.drawCount).toBe(3);
   expect(game.trainDeck.shuffleHashes.slice(-2)).toEqual([digest(4, 5, 6, 7, 8), digest(4, 5, 6, 7, 8)]);
-  game.buildRoute("a", route.id, ["0", "1", "2"]);
-  expect(game.visibleTrainCards).toHaveLength(5);
-  expect(game.visibleTrainCards.filter(card => card.type === "colored")).toHaveLength(3);
+  game.buildRoute("a", route.id, ["0", "1", "2"].slice(0, cost));
+  expect(game.visibleTrainCards).toHaveLength(2 + cost);
+  expect(game.visibleTrainCards.filter(card => card.type === "colored")).toHaveLength(cost);
+  expect(game.drawTrainCard("a").type).toBe("locomotive");
 });
 
 test("a forced pass requires all draws and all affordable construction to be unavailable", () => {

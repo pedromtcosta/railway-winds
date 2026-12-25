@@ -129,11 +129,15 @@ export class Game implements GameState {
    * Shuffle both supplies, deal four cards from each to every player in round-robin order, then fill the visible row.
    * @param playerIds - Unique player IDs in turn order. The first seat opens play.
    * @param options - Optional board, card supplies, and source of shuffle indices.
-   * @throws If the table is empty, seats repeat, or the supplies cannot satisfy the configured deal.
+   * @throws If seating violates the board's limits, seats repeat, or supplies cannot satisfy the deal.
    */
   constructor(playerIds: readonly string[], options: GameOptions = {}) {
     if (playerIds.length === 0) throw new Error("Seat at least one player before starting a game.");
     if (new Set(playerIds).size !== playerIds.length) throw new Error("Player IDs must be unique.");
+    this.map = options.map ?? europeMap;
+    if (this.map.maxPlayers !== undefined && playerIds.length > this.map.maxPlayers) {
+      throw new Error(`This map supports at most ${this.map.maxPlayers} players.`);
+    }
     const objectives = options.objectives ?? europeObjectives;
     const trains = options.trainCards ?? createEuropeTrainCards();
     const dealSize = startingHandSize * playerIds.length;
@@ -142,7 +146,6 @@ export class Game implements GameState {
     }
 
     this.playerIds = Object.freeze([...playerIds]);
-    this.map = options.map ?? europeMap;
     const { randomIndex } = options;
     const longPoints = this.map.longObjectivePoints;
     const longCount = objectives.filter(card => longPoints.includes(card.points)).length;
@@ -486,7 +489,7 @@ export class Game implements GameState {
     }
     const replacement = this.#trains.draw(size);
     if (replacement.filter(matches).length < threshold) return replacement;
-    // A second invalid deal must terminate even with a fixed RNG or too few colored cards.
+    // Keep reshuffling a full supply. A scarce supply can show only its largest legal row.
     const available = this.#trains.reshuffleDrawn(replacement, { size, maximum: threshold - 1, matches });
     return this.#trains.draw(available);
   }
