@@ -1,0 +1,90 @@
+import { expect, test } from "bun:test";
+import { hostGame, joinGame, type GameAction } from "@railway-winds/connection";
+import { localRelay, loopback, waitFor } from "./loopback";
+
+test("two guests use private WebRTC channels, take turns, and resume a draw after reconnecting", async () => {
+  const relay = localRelay();
+  const host = await hostGame({ players: ["Ana", "Ben", "Cy"], hostId: "Cy", relayUrl: relay.url, peerOptions: loopback });
+  const guests: Awaited<ReturnType<typeof joinGame>>[] = [];
+  try {
+    const ana = await joinGame(host.invites.get("Ana")!, loopback);
+    guests.push(ana);
+    const ben = await joinGame(host.invites.get("Ben")!, loopback);
+    guests.push(ben);
+    // The invitations select different seats. Each guest sees only their own dealt cards.
+    expect(ana.state.playerId).toBe("Ana");
+    expect(ben.state.playerId).toBe("Ben");
+    expect(ben.board.routes.length).toBe(host.board.routes.length);
+    const anaTickets = ana.state.hand.objectives.map(ticket => ticket.id);
+    const benTickets = ben.state.hand.objectives.map(ticket => ticket.id);
+    for (const id of anaTickets) expect(JSON.stringify(ben.state)).not.toContain(JSON.stringify(id));
+    await expect(ben.play({ type: "keepObjectives", ids: benTickets })).rejects.toThrow(/seating order/);
+    await ana.play({ type: "keepObjectives", ids: anaTickets });
+    await waitFor(() => ben.state.revision === 1);
+    await ben.play({ type: "keepObjectives", ids: benTickets });
+    host.play({ type: "keepObjectives", ids: host.state.hand.objectives.map(ticket => ticket.id) });
+    await waitFor(() => ana.state.currentPlayerId === "Ana");
+
+    // Losing the first draw acknowledgment must not turn a retry into a second draw.
+    const receipt = await ana.play({ type: "drawTrainCard" }, "first-pick");
+    const hand = ana.state.hand;
+    await ana.close();
+    const resumed = await joinGame(host.invites.get("Ana")!, loopback);
+    guests.push(resumed);
+    expect(resumed.state.hand).toEqual(hand);
+    expect(resumed.state.trainCardPicksRemaining).toBe(1);
+    expect(await resumed.play({ type: "drawTrainCard" }, "first-pick")).toEqual(receipt);
+    expect(host.state.revision).toBe(receipt.revision);
+    await resumed.play({ type: "drawTrainCard" });
+    await waitFor(() => ben.state.currentPlayerId === "Ben");
+
+    // Only the three signed offer/answer pairs visited the relay. All moves used the game channels.
+    expect(relay.events).toHaveLength(6);
+    for (const event of relay.events) {
+      expect(event.content).not.toContain("a=candidate:");
+      expect(event.content).not.toContain("drawTrainCard");
+    }
+    // An established table keeps playing while the signaling relay is offline.
+    await relay.close();
+    let changes = 0;
+    const off = host.onChange(() => changes++);
+    await ben.play({ type: "drawTrainCard" });
+    off();
+    expect(changes).toBe(1);
+    expect(host.state.trainCardPicksRemaining).toBe(1);
+  } finally {
+    await Promise.all(guests.map(guest => guest.close()));
+    await host.close();
+    await relay.close();
+  }
+}, 60_000);
+
+test("rejoining an active seat replaces the old channel and restores a private objective choice", async () => {
+  const relay = localRelay();
+  const host = await hostGame({ players: ["Ben", "Ana"], hostId: "Ana", relayUrl: relay.url, peerOptions: loopback });
+  const guests: Awaited<ReturnType<typeof joinGame>>[] = [];
+  try {
+    const invite = host.invites.get("Ben")!;
+    const first = await joinGame(invite, loopback);
+    guests.push(first);
+    await first.play({ type: "keepObjectives", ids: first.state.hand.objectives.map(ticket => ticket.id) });
+    host.play({ type: "keepObjectives", ids: host.state.hand.objectives.map(ticket => ticket.id) });
+    await waitFor(() => first.state.currentPlayerId === "Ben");
+    await first.play({ type: "drawObjectives" });
+    const offer = first.state.hand.offeredObjectives;
+    expect(offer).toHaveLength(3);
+    // Ben reopens his invite before closing the original app. Only his new channel can finish the choice.
+    const next = await joinGame(invite, loopback);
+    guests.push(next);
+    expect(next.state.hand.offeredObjectives).toEqual(offer);
+    expect(host.state.hand.offeredObjectives).toEqual([]);
+    const choice: GameAction = { type: "keepObjectives", ids: [offer[0].id] };
+    await expect(first.play(choice)).rejects.toThrow();
+    await next.play(choice);
+    expect(host.state.currentPlayerId).toBe("Ana");
+  } finally {
+    await Promise.all(guests.map(guest => guest.close()));
+    await host.close();
+    await relay.close();
+  }
+}, 60_000);

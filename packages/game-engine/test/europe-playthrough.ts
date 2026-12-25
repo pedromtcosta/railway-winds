@@ -71,6 +71,15 @@ export function checkFinalScores(game: Game, choices: ReadonlyMap<string, readon
   expect(game.currentPlayerId).toBeUndefined();
   expect(game.pendingStationPlayers).toEqual([]);
   checkSupplies(game);
+  checkEuropeScoreSheet(game, choices);
+  expect(() => game.drawTrainCard(game.playerIds[0])).toThrow();
+}
+
+/** Recompute each score from the final tracks, hands, and station decisions, including on networked tables. */
+export function checkEuropeScoreSheet(
+  game: Pick<Game, "playerIds" | "claimedRoutes" | "stations" | "scores" | "hand" | "trainsRemaining" | "result">,
+  choices: ReadonlyMap<string, readonly StationChoice[]>,
+): void {
   const trackIds = game.claimedRoutes.map(claim => claim.route.id);
   expect(new Set(trackIds).size).toBe(trackIds.length);
   expect(new Set(game.stations.map(station => station.city.name)).size).toBe(game.stations.length);
@@ -111,11 +120,10 @@ export function checkFinalScores(game: Game, choices: ReadonlyMap<string, readon
   const ticketCounts = tiedScores.map(score => score.objectives.filter(ticket => ticket.completed).length);
   const finalists = tiedScores.filter((_, index) => ticketCounts[index] === Math.max(...ticketCounts)).map(score => score.playerId);
   expect(game.result).toEqual({ status: finalists.length === 1 ? "winner" : "draw", playerIds: finalists });
-  expect(() => game.drawTrainCard(game.playerIds[0])).toThrow();
 }
 
 /** Pick the most plentiful suit for a grey track and reserve the compulsory locomotives on a ferry. */
-function payment(hand: readonly TrainCard[], route: Route): TrainCard[] | undefined {
+export function payment(hand: readonly TrainCard[], route: Route): TrainCard[] | undefined {
   const suits = new Map<TrainCardColor, TrainCard[]>();
   const wild = hand.filter(card => card.type === "locomotive");
   for (const card of hand) {

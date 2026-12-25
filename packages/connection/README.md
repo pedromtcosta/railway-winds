@@ -1,0 +1,35 @@
+# Railway Winds connection
+
+Each player runs Bun locally. The host chooses the seating order and owns the game engine. Each guest gets a private invitation for a single seat. The invitation includes the relay address, the host's session public key, and a disposable seat secret. Anyone holding the invitation can play that seat.
+
+## Try a table
+
+Run `bun install --frozen-lockfile` at the repository root on each machine. The host starts the terminal example with a reachable Nostr relay that accepts ephemeral events. Replace `<relay-url>` with its WebSocket URL.
+
+```sh
+bun run packages/connection/examples/table.ts host <relay-url> Ana Ben Cy
+```
+
+Ana plays on the host. Send Ben and Cy their respective printed invitations privately. Each guest runs the following command and pastes their invitation when prompted.
+
+```sh
+bun run packages/connection/examples/table.ts join
+```
+
+Enter `state` to see your hand and the active seat. In seating order, each player submits a choice using IDs from their own opening hand.
+
+```json
+{"type":"keepObjectives","ids":["<first objective ID>","<second objective ID>"]}
+```
+
+After all seats are ready, Ana can send `{"type":"drawTrainCard"}`. Each terminal announces the new revision. Enter `board` to look up route IDs or `quit` to disconnect.
+
+## Connections and resuming play
+
+The invite authorizes its guest to exchange signed, NIP-44-encrypted WebRTC offers and answers with the host through Nostr. The game uses a reliable, ordered WebRTC data channel per guest. Each accepted action updates the shared board and sends every connected player their own hand and pending choices. The host knows all hands.
+
+Both ends can supply `peerOptions.iceServers` for STUN or TURN. The terminal reads the same list from `RAILWAY_ICE_SERVERS` as a JSON array, for example `[{"urls":"turn:turn.example.com:3478","username":"player","credential":"…"}]`. Networks that block direct connectivity need a reachable TURN service.
+
+Import `hostGame`, `joinGame`, and `GameAction` from `@railway-winds/connection`. Both seat handles expose `state`, `board`, `onChange(listener)`, `play(action, id?)`, and `close()`. A move carries the revision the guest saw. If another move arrived first, review the updated state before submitting a new decision.
+
+Keep the host running for the duration of the game. A guest can join again with the same invite and receive the current hand, remaining picks and pending decisions. For a move whose acknowledgment might be lost, generate a command ID before sending and reuse it with the same action on reconnect. The host returns the original receipt. Closing the host ends the in-memory session.
