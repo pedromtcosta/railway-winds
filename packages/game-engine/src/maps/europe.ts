@@ -180,7 +180,10 @@ export const europeMap = new GameMap([
   { ...link("sevastopol", "sochi", 2), type: "ferry", color: "grey", requiredLocomotives: 1 },
   { ...link("sevastopol", "rostov", 4), type: "grey", color: "grey" },
   { ...link("vienna", "warsaw", 4), type: "regular", color: "blue" },
-], { visibleTrainCardCount: 7 });
+], {
+  visibleTrainCardCount: 7,
+  stationRules: { costs: [1, 2, 3], requireSameColor: true, allowLocomotives: true },
+});
 
 export const europeObjectives: Array<Objective> = [
   { endpoints: [cities.cadiz, cities.stockholm], points: 21 },

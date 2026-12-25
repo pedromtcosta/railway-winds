@@ -45,30 +45,38 @@ export class Deck<T extends Card> {
       if (!Number.isInteger(j) || j < 0 || j > i) throw new RangeError("Invalid shuffle index.");
       [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
     }
-    this.#drawPile = this.#drawPile.concat(shuffled);
-    const order = this.#drawPile.map(card => card.id);
-    return createHash("sha256").update(JSON.stringify(order)).digest("hex");
+    const pile = this.#drawPile.concat(shuffled);
+    const order = pile.map(card => card.id);
+    const hash = createHash("sha256").update(JSON.stringify(order)).digest("hex");
+    this.#drawPile = pile;
+    return hash;
   }
 
   /** Draw up to count cards. Recycle discards only when the current pile falls short. */
   draw(count: number): T[] {
-    if (!Number.isSafeInteger(count) || count < 0) throw new RangeError("Invalid draw count.");
-    if (this.#recycleDiscards && count > this.#drawPile.length && this.#discardPile.length > 0) {
-      this.#lastShuffleHash = this.#shuffleBelow(this.#discardPile);
-      this.#discardPile = [];
-    }
-    const drawn = this.#drawPile.splice(0, count);
-    for (const card of drawn) this.#deck.add(card);
-    return drawn;
+    return this.discardAndDraw([], count);
   }
 
   discard(cards: readonly T[]): void {
+    this.discardAndDraw(cards, 0);
+  }
+
+  /** Commit a payment and its refill together, including when the refill needs a shuffle. */
+  discardAndDraw(cards: readonly T[], count: number): T[] {
+    if (!Number.isSafeInteger(count) || count < 0) throw new RangeError("Invalid draw count.");
     if (new Set(cards).size !== cards.length || cards.some(card => !this.#deck.has(card))) {
       throw new Error("Only distinct cards drawn from this deck can be discarded.");
     }
-    for (const card of cards) {
-      this.#deck.delete(card);
-      this.#discardPile.push(card);
+    const discards = cards.length ? this.#discardPile.concat(cards) : this.#discardPile;
+    if (this.#recycleDiscards && count > this.#drawPile.length && discards.length > 0) {
+      this.#lastShuffleHash = this.#shuffleBelow(discards);
+      this.#discardPile = [];
+    } else {
+      this.#discardPile = discards;
     }
+    for (const card of cards) this.#deck.delete(card);
+    const drawn = this.#drawPile.splice(0, count);
+    for (const card of drawn) this.#deck.add(card);
+    return drawn;
   }
 }

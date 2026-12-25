@@ -83,15 +83,31 @@ test("exchange a subset once, then keep any of the original and replacement obje
   expect(() => game.replaceObjectives("ana", [])).toThrow();
 });
 
+test("the opening minimum is two objectives, including after a full exchange", () => {
+  const game = setup();
+  for (const player of players) {
+    if (player === "pedro") game.replaceObjectives(player, ids(game.hand(player).objectives));
+    const offered = ids(game.hand(player).objectives);
+    const deck = game.objectiveDeck;
+    expect(() => game.keepObjectives(player, [])).toThrow(/two opening/);
+    expect(() => game.keepObjectives(player, offered.slice(0, 1))).toThrow(/two opening/);
+    expect(ids(game.hand(player).objectives)).toEqual(offered);
+    expect(game.objectiveDeck).toEqual(deck);
+    game.keepObjectives(player, offered.slice(0, 2));
+    expect(ids(game.hand(player).objectives)).toEqual(offered.slice(0, 2));
+  }
+  expect(game.currentPlayerId).toBe("ana");
+});
+
 test("exchanged and finally discarded objectives stay unavailable to the next player", () => {
   const game = setup(12, 13);
   const original = ids(game.hand("ana").objectives);
   game.replaceObjectives("ana", original);
   const replacements = ids(game.hand("ana").objectives);
-  game.keepObjectives("ana", []);
-  expect(game.hand("ana").objectives).toEqual([]);
+  game.keepObjectives("ana", replacements.slice(0, 2));
+  expect(ids(game.hand("ana").objectives)).toEqual(replacements.slice(0, 2));
   expect(game.objectiveDeck.drawCount).toBe(1);
-  expect(game.objectiveDeck.discardCount).toBe(8);
+  expect(game.objectiveDeck.discardCount).toBe(6);
 
   const before = game.hand("pedro");
   expect(() => game.replaceObjectives("pedro", ids(before.objectives))).toThrow();
@@ -115,6 +131,56 @@ test("invalid opening choices leave the player's exchange and confirmation avail
   keepAll(game, "ana");
   keepAll(game, "pedro");
   expect(() => game.replaceObjectives("pedro", [other])).toThrow();
+});
+
+test("an objective turn offers three fresh cards and adds only the selected cards to the hand", () => {
+  const game = setup(12, 13);
+  for (const id of players) keepAll(game, id);
+  const original = game.hand("ana").objectives;
+  const offer = game.drawObjectives("ana");
+  expect(offer.map(card => card.points)).toEqual([9, 10, 11]);
+  expect(game.hand("ana").objectives).toEqual(original);
+  expect(game.hand("ana").offeredObjectives).toEqual(offer);
+  expect(game.hand("pedro").offeredObjectives).toEqual([]);
+  expect(game.currentPlayerId).toBe("ana");
+  expect(game.trainCardPicksRemaining).toBe(0);
+
+  expect(() => game.keepObjectives("pedro", [offer[0].id])).toThrow();
+  expect(() => game.keepObjectives("ana", [])).toThrow(/at least one/);
+  expect(() => game.keepObjectives("ana", [original[0].id])).toThrow();
+  expect(() => game.keepObjectives("ana", [offer[0].id, offer[0].id])).toThrow();
+  expect(() => game.drawObjectives("ana")).toThrow();
+  expect(() => game.drawTrainCard("ana")).toThrow();
+  expect(() => game.payTrainCards("ana", [game.hand("ana").trainCards[0].id])).toThrow();
+  expect(game.hand("ana").offeredObjectives).toEqual(offer);
+  expect(game.objectiveDeck.drawCount).toBe(2);
+  expect(game.objectiveDeck.discardCount).toBe(0);
+
+  game.keepObjectives("ana", [offer[0].id, offer[2].id]);
+  expect(game.hand("ana").objectives).toEqual([...original, offer[0], offer[2]]);
+  expect(game.hand("ana").offeredObjectives).toEqual([]);
+  expect(game.objectiveDeck.discardCount).toBe(1);
+  expect(game.currentPlayerId).toBe("pedro");
+  expect(() => game.keepObjectives("ana", [offer[1].id])).toThrow();
+
+  const remaining = game.drawObjectives("pedro");
+  expect(remaining.map(card => card.points)).toEqual([12, 13]);
+  game.keepObjectives("pedro", [remaining[0].id]);
+  expect(() => game.drawObjectives("ana")).toThrow(/empty/);
+  expect(game.currentPlayerId).toBe("ana");
+  expect(game.trainCardPicksRemaining).toBe(2);
+});
+
+test("drawing objectives requires the active player's entire turn", () => {
+  const game = setup();
+  expect(() => game.drawObjectives("ana")).toThrow();
+  for (const id of players) keepAll(game, id);
+  const deck = game.objectiveDeck;
+  expect(() => game.drawObjectives("pedro")).toThrow();
+  game.drawTrainCard("ana");
+  expect(() => game.drawObjectives("ana")).toThrow();
+  expect(game.objectiveDeck).toEqual(deck);
+  expect(game.trainCardPicksRemaining).toBe(1);
 });
 
 test("paying and drawing rotate turns and the last card in the pile is drawn first", () => {

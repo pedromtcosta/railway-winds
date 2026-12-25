@@ -10,6 +10,11 @@ export type Objective = {
 
 export type ObjectiveCard = Objective & Card;
 
+export interface Station {
+  readonly playerId: string;
+  readonly city: City;
+}
+
 function makeObjectiveCards(objectives: readonly Objective[]): ObjectiveCard[] {
   const copies = new Map<string, number>();
   return objectives.map(objective => {
@@ -35,6 +40,7 @@ export interface GameOptions {
 interface PlayerHand {
   trainCards: TrainCard[];
   objectives: ObjectiveCard[];
+  offeredObjectives: ObjectiveCard[];
   opening: "dealt" | "exchanged" | "ready";
 }
 
@@ -55,6 +61,7 @@ export class Game implements GameState {
   readonly #trains: Deck<TrainCard>;
   readonly #objectives: Deck<ObjectiveCard>;
   readonly #visibleTrainCards: TrainCard[] = [];
+  readonly #stations: Station[] = [];
   #turn = 0;
   #picksRemaining = trainCardPicksPerTurn;
 
@@ -72,19 +79,22 @@ export class Game implements GameState {
     const { randomIndex } = options;
     this.#trains = new Deck(trains, { randomIndex });
     this.#objectives = new Deck(makeObjectiveCards(objectives), { randomIndex, recycleDiscards: false });
-    for (const id of playerIds) this.#hands.set(id, { trainCards: [], objectives: [], opening: "dealt" });
+    for (const id of playerIds) {
+      this.#hands.set(id, { trainCards: [], objectives: [], offeredObjectives: [], opening: "dealt" });
+    }
     for (let round = 0; round < startingHandSize; round++) {
       for (const hand of this.#hands.values()) {
         hand.trainCards.push(...this.#trains.draw(1));
         hand.objectives.push(...this.#objectives.draw(1));
       }
     }
-    this.#fillVisibleTrainCards();
+    this.#visibleTrainCards.push(...this.#trains.draw(this.map.visibleTrainCardCount));
   }
 
   get trainDeck() { return this.#trains.state; }
   get objectiveDeck() { return this.#objectives.state; }
   get visibleTrainCards(): readonly TrainCard[] { return [...this.#visibleTrainCards]; }
+  get stations(): readonly Station[] { return [...this.#stations]; }
 
   get trainCardPicksRemaining(): number {
     return this.currentPlayerId === undefined ? 0 : this.#picksRemaining;
@@ -108,8 +118,11 @@ export class Game implements GameState {
   }
 
   hand(playerId: string) {
-    const { trainCards, objectives, opening } = this.#hand(playerId);
-    return { trainCards: [...trainCards], objectives: [...objectives], opening };
+    const { trainCards, objectives, offeredObjectives, opening } = this.#hand(playerId);
+    return {
+      trainCards: [...trainCards], objectives: [...objectives],
+      offeredObjectives: [...offeredObjectives], opening,
+    };
   }
 
   /** Replace any subset once, before confirming the objectives to keep. */
@@ -124,19 +137,46 @@ export class Game implements GameState {
     hand.opening = "exchanged";
   }
 
-  /** Confirm the final selection, optionally skipping the exchange. */
+  /** Confirm the opening hand or choose from the latest objective draw. */
   keepObjectives(playerId: string, ids: readonly string[]): void {
     const hand = this.#hand(playerId);
-    if (hand.opening === "ready") throw new Error("Opening objectives are already confirmed.");
-    const kept = selectCards(hand.objectives, ids);
-    this.#objectives.discard(hand.objectives.filter(card => !kept.includes(card)));
-    hand.objectives = kept;
-    hand.opening = "ready";
+    const opening = hand.opening !== "ready";
+    const offer = opening ? hand.objectives : hand.offeredObjectives;
+    if (!opening && offer.length === 0) throw new Error("There are no objectives to choose from.");
+    const kept = selectCards(offer, ids);
+    if (opening && kept.length < 2) throw new Error("Keep at least two opening objectives.");
+    if (!opening && kept.length < 1) throw new Error("Keep at least one drawn objective.");
+    this.#objectives.discard(offer.filter(card => !kept.includes(card)));
+    if (opening) {
+      hand.objectives = kept;
+      hand.opening = "ready";
+    } else {
+      hand.objectives.push(...kept);
+      hand.offeredObjectives = [];
+      this.#nextTurn();
+    }
   }
 
   #activeHand(playerId: string): PlayerHand {
     if (this.currentPlayerId !== playerId) throw new Error("It is not this player's turn.");
-    return this.#hand(playerId);
+    const hand = this.#hand(playerId);
+    if (hand.offeredObjectives.length > 0) throw new Error("Choose which drawn objectives to keep first.");
+    return hand;
+  }
+
+  #startOfTurnHand(playerId: string): PlayerHand {
+    const hand = this.#activeHand(playerId);
+    if (this.#picksRemaining < trainCardPicksPerTurn) throw new Error("Choose your second train card.");
+    return hand;
+  }
+
+  drawObjectives(playerId: string): ObjectiveCard[] {
+    const hand = this.#startOfTurnHand(playerId);
+    const offer = this.#objectives.draw(3);
+    if (offer.length === 0) throw new Error("The objective draw pile is empty.");
+    hand.offeredObjectives = offer;
+    this.#picksRemaining = 0;
+    return [...offer];
   }
 
   #nextTurn(): void {
@@ -147,11 +187,6 @@ export class Game implements GameState {
   get #availableInDeck(): number {
     const { drawCount, discardCount } = this.trainDeck;
     return drawCount + discardCount;
-  }
-
-  #fillVisibleTrainCards(): void {
-    const vacancies = this.map.visibleTrainCardCount - this.#visibleTrainCards.length;
-    this.#visibleTrainCards.push(...this.#trains.draw(vacancies));
   }
 
   #takeCard(hand: PlayerHand, card: TrainCard, picksUsed: number): TrainCard {
@@ -181,14 +216,44 @@ export class Game implements GameState {
   }
 
   payTrainCards(playerId: string, ids: readonly string[]): void {
-    const hand = this.#activeHand(playerId);
-    if (this.#picksRemaining < trainCardPicksPerTurn) throw new Error("Choose your second train card.");
+    const hand = this.#startOfTurnHand(playerId);
     if (ids.length === 0) throw new Error("Select at least one train card to pay.");
     const paid = selectCards(hand.trainCards, ids);
-    this.#trains.discard(paid);
-    hand.trainCards = hand.trainCards.filter(card => !paid.includes(card));
-    this.#fillVisibleTrainCards();
+    this.#spendTrainCards(hand, paid);
     this.#nextTurn();
+  }
+
+  #spendTrainCards(hand: PlayerHand, paid: readonly TrainCard[]): void {
+    const vacancies = this.map.visibleTrainCardCount - this.#visibleTrainCards.length;
+    const refill = this.#trains.discardAndDraw(paid, vacancies);
+    hand.trainCards = hand.trainCards.filter(card => !paid.includes(card));
+    this.#visibleTrainCards.push(...refill);
+  }
+
+  buildStation(playerId: string, cityName: string, cardIds: readonly string[]): Station {
+    const hand = this.#startOfTurnHand(playerId);
+    const city = this.map.findCity(cityName);
+    if (!city) throw new Error("Choose a city on the game map.");
+    if (this.#stations.some(station => station.city.name === cityName)) {
+      throw new Error("This city already has a station.");
+    }
+    const rules = this.map.stationRules;
+    const built = this.#stations.filter(station => station.playerId === playerId).length;
+    if (!rules || built >= rules.costs.length) throw new Error("No stations left to build on this map.");
+    const cost = rules.costs[built];
+    if (cardIds.length !== cost) throw new Error(`This station costs ${cost} train card(s).`);
+    const paid = selectCards(hand.trainCards, cardIds);
+    if (!rules.allowLocomotives && paid.some(card => card.type === "locomotive")) {
+      throw new Error("This map does not accept locomotives for stations.");
+    }
+    const colors = paid.filter(card => card.type === "colored").map(card => card.color);
+    if (rules.requireSameColor && new Set(colors).size > 1) throw new Error("Station colors must match.");
+
+    this.#spendTrainCards(hand, paid);
+    const station = Object.freeze({ playerId, city });
+    this.#stations.push(station);
+    this.#nextTurn();
+    return station;
   }
 }
 

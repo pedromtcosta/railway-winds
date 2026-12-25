@@ -37,21 +37,44 @@ export type Route = Connection & (
 
 export type RouteType = Route["type"];
 
+export interface StationRules {
+  /** Cost in train cards for each successive station built by one player. */
+  readonly costs: readonly number[];
+  readonly requireSameColor: boolean;
+  readonly allowLocomotives: boolean;
+}
+
 interface GameMapOptions {
   readonly visibleTrainCardCount?: number;
+  readonly stationRules?: StationRules;
 }
 
 export class GameMap {
   readonly routes: readonly Route[];
   readonly visibleTrainCardCount: number;
+  readonly stationRules?: StationRules;
 
-  constructor(routes: readonly Route[], { visibleTrainCardCount = 0 }: GameMapOptions = {}) {
+  constructor(routes: readonly Route[], { visibleTrainCardCount = 0, stationRules }: GameMapOptions = {}) {
     if (!Number.isSafeInteger(visibleTrainCardCount) || visibleTrainCardCount < 0) {
       throw new RangeError("Visible train card count must be a non-negative integer.");
     }
     validateConnectivity(routes);
     this.routes = [...routes];
     this.visibleTrainCardCount = visibleTrainCardCount;
+    if (stationRules) {
+      const costs = [...stationRules.costs];
+      if (costs.some(cost => !Number.isSafeInteger(cost) || cost < 0)) {
+        throw new RangeError("Station costs must be non-negative integers.");
+      }
+      this.stationRules = Object.freeze({ ...stationRules, costs: Object.freeze(costs) });
+    }
+  }
+
+  findCity(name: string): City | undefined {
+    for (const route of this.routes) {
+      const city = route.endpoints.find(endpoint => endpoint.name === name);
+      if (city) return city;
+    }
   }
 }
 

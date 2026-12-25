@@ -15,7 +15,9 @@ function startGame(row: TrainCard[], pile: TrainCard[]) {
     trainCards: [...openingHands, ...row, ...pile],
     randomIndex: upper => upper - 1,
   });
-  for (const player of game.playerIds) game.keepObjectives(player, []);
+  for (const player of game.playerIds) {
+    game.keepObjectives(player, game.hand(player).objectives.map(card => card.id));
+  }
   expect(game.visibleTrainCards).toEqual(row);
   return game;
 }
