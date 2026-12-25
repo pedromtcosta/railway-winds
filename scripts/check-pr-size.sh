@@ -2,7 +2,7 @@
 set -eu
 
 base=${1:-main}
-stats=$(git diff --numstat --no-ext-diff --no-textconv --find-renames "$base"...HEAD --)
+stats=$(git diff --cached --merge-base --numstat --no-ext-diff --no-textconv --find-renames "$base" --)
 
 printf '%s\n' "$stats" | awk -F '\t' '
   $1 == "-" { binaries++; next }
