@@ -19,8 +19,8 @@ export type RouteColor =
 
 interface Connection {
   readonly id: RouteId;
-  /** An unordered pair of city IDs. Parallel routes have distinct route IDs. */
-  readonly endpoints: readonly [CityId, CityId];
+  /** An unordered pair of cities. Parallel routes have distinct route IDs. */
+  readonly endpoints: readonly [City, City];
   /** Number of track spaces on the map. */
   readonly length: number;
 }

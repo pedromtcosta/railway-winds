@@ -2,13 +2,9 @@ import { expect, test } from "bun:test";
 import { GameMap, type City, type Route } from "@railway-winds/game-engine";
 
 test("parallel routes keep their own identity and track details", () => {
-  const coast = "tidehaven";
-  const hill = "high-tor";
+  const coast: City = { id: "tidehaven", name: "Tidehaven" };
+  const hill: City = { id: "high-tor", name: "High Tor" };
   const endpoints = [coast, hill] as const;
-  const cities: City[] = [
-    { id: coast, name: "Tidehaven" },
-    { id: hill, name: "High Tor" },
-  ];
   const ferry: Route = {
     id: "bay",
     endpoints,
@@ -18,8 +14,11 @@ test("parallel routes keep their own identity and track details", () => {
     requiredLocomotives: 1,
   };
   const tunnel: Route = { id: "ridge", endpoints, length: 4, type: "underground", color: "red" };
-  const map = new GameMap(cities, [ferry, tunnel]);
+  const map = new GameMap([coast, hill], [ferry, tunnel]);
 
-  expect(map.cities).toEqual(cities);
   expect(map.routes).toEqual([ferry, tunnel]);
+  for (const route of map.routes) {
+    expect(route.endpoints[0]).toBe(map.cities[0]);
+    expect(route.endpoints[1]).toBe(map.cities[1]);
+  }
 });
