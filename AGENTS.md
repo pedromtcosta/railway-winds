@@ -28,7 +28,10 @@ under `packages/`. Keep the Game Engine independent of the UI and networking.
 5. Hand off the local PR with its purpose, base, branch, measured size, checks
    and a command to view the diff. Leave the branch available for review.
    Running `bun run pr:commit` on a `local-pr/*` branch commits the staged
-   changes, switches to `main`, merges the PR, and deletes its local branch.
+   changes, merges the PR into `main`, switches to `main`, and deletes the
+   merged branch. With unstaged edits, it merges in a temporary worktree first.
+   If the commit succeeded and the merge is still pending, rerun the command
+   with an empty index diff to finish the existing PR.
    On other branches the command commits in place. Publish when the user asks.
 6. After merging a local PR, delete its local branch from the target branch
    with `git branch -d <pr-branch>`. When merging a stack, delete each merged
