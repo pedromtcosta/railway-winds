@@ -8,6 +8,7 @@ const yellow: TrainCard = { id: "y", type: "colored", color: "yellow" };
 const engine: TrainCard = { id: "l1", type: "locomotive" };
 const otherEngine: TrainCard = { id: "l2", type: "locomotive" };
 
+/** Start Ana's turn with the specified face-up row and the draw pile in the supplied order. */
 function startGame(row: TrainCard[], pile: TrainCard[]) {
   const openingHands = createEuropeTrainCards().slice(0, 8);
   const game = createGame(["ana", "pedro"], {
@@ -26,12 +27,14 @@ test("a purchase refills the same slot immediately and its replacement is eligib
   const game = startGame([red, blue, engine], [green, yellow]);
   const originalHand = game.hand("ana").trainCards;
   const originalRow = game.visibleTrainCards;
+  // Ana takes the middle card. Green fills its slot while the earlier row snapshot stays intact.
   expect(game.purchaseTrainCard("ana", blue.id)).toBe(blue);
   expect(game.visibleTrainCards).toEqual([red, green, engine]);
   expect(originalRow).toEqual([red, blue, engine]);
   expect(game.trainDeck.drawCount).toBe(1);
   expect(game.currentPlayerId).toBe("ana");
   expect(game.trainCardPicksRemaining).toBe(1);
+  // Blue is gone and Pedro must wait. Ana can use her second pick on the green replacement.
   expect(() => game.purchaseTrainCard("ana", blue.id)).toThrow();
   expect(() => game.purchaseTrainCard("pedro", green.id)).toThrow();
   expect(game.purchaseTrainCard("ana", green.id)).toBe(green);
@@ -43,6 +46,7 @@ test("a purchase refills the same slot immediately and its replacement is eligib
 
 test("a blind locomotive costs one pick and only a colored card can be purchased second", () => {
   const game = startGame([red, engine], [otherEngine, blue, green]);
+  // Drawing a locomotive face down leaves one pick. Taking the visible locomotive would require both.
   expect(game.drawTrainCard("ana")).toBe(otherEngine);
   const hand = game.hand("ana");
   const deck = game.trainDeck;
@@ -53,6 +57,7 @@ test("a blind locomotive costs one pick and only a colored card can be purchased
   expect(game.trainDeck).toEqual(deck);
   expect(game.visibleTrainCards).toEqual([red, engine]);
   expect(game.trainCardPicksRemaining).toBe(1);
+  // The rejected moves leave Ana free to spend her remaining pick on red.
   expect(game.purchaseTrainCard("ana", red.id)).toBe(red);
   expect(game.visibleTrainCards).toEqual([blue, engine]);
   expect(game.currentPlayerId).toBe("pedro");
@@ -60,11 +65,13 @@ test("a blind locomotive costs one pick and only a colored card can be purchased
 
 test("after a purchase, a newly revealed locomotive can only be taken by a later player", () => {
   const game = startGame([blue], [engine, otherEngine, green]);
+  // Blue reveals a locomotive. Ana can still draw blind, even if that card is also a locomotive.
   game.purchaseTrainCard("ana", blue.id);
   expect(game.visibleTrainCards).toEqual([engine]);
   expect(() => game.purchaseTrainCard("ana", engine.id)).toThrow(/locomotive/);
   expect(game.drawTrainCard("ana")).toBe(otherEngine);
   expect(game.currentPlayerId).toBe("pedro");
+  // Pedro has a full turn available, so taking the face-up locomotive spends both picks.
   const hand = game.hand("pedro").trainCards;
   expect(game.purchaseTrainCard("pedro", engine.id)).toBe(engine);
   expect(game.hand("pedro").trainCards).toEqual([...hand, engine]);
@@ -75,6 +82,7 @@ test("after a purchase, a newly revealed locomotive can only be taken by a later
 
 test("two individual deck draws advance the turn and leave the visible row in place", () => {
   const game = startGame([engine], [red, blue]);
+  // Ana draws red and blue in sequence. Pedro's turn starts after the second draw.
   expect(game.drawTrainCard("ana")).toBe(red);
   expect(game.currentPlayerId).toBe("ana");
   expect(game.drawTrainCard("ana")).toBe(blue);
@@ -84,6 +92,7 @@ test("two individual deck draws advance the turn and leave the visible row in pl
 
 test("an empty deck still allows two visible colors and the row refills when cards are paid", () => {
   const game = startGame([red, engine, blue], []);
+  // With nothing face down, Ana can still take both face-up colors and leave the locomotive.
   expect(() => game.drawTrainCard("ana")).toThrow(/empty/);
   game.purchaseTrainCard("ana", red.id);
   expect(game.currentPlayerId).toBe("ana");
@@ -91,6 +100,7 @@ test("an empty deck still allows two visible colors and the row refills when car
   expect(() => game.purchaseTrainCard("ana", engine.id)).toThrow(/locomotive/);
   game.purchaseTrainCard("ana", blue.id);
   expect(game.visibleTrainCards).toEqual([engine]);
+  // Pedro's payment fills the two empty slots and leaves the third paid card on top of the deck.
   const paid = game.hand("pedro").trainCards.slice(0, 3);
   game.payTrainCards("pedro", paid.map(card => card.id));
   expect(game.visibleTrainCards).toEqual([engine, paid[0], paid[1]]);
@@ -100,6 +110,7 @@ test("an empty deck still allows two visible colors and the row refills when car
 
 test("a purchase refills from discards when the draw pile is empty", () => {
   const game = startGame([red, blue], []);
+  // Ana pays into a full row. Once Pedro opens a slot, the only discard fills it and can be taken again.
   const [paid] = game.hand("ana").trainCards;
   game.payTrainCards("ana", [paid.id]);
   expect(game.trainDeck.discardCount).toBe(1);
@@ -111,6 +122,7 @@ test("a purchase refills from discards when the draw pile is empty", () => {
 
 test("when only visible locomotives remain after a blind draw, the turn passes", () => {
   const game = startGame([engine], [red]);
+  // Red exhausts the pile. Ana has no legal second pick, so Pedro can take the face-up locomotive.
   expect(game.drawTrainCard("ana")).toBe(red);
   expect(game.currentPlayerId).toBe("pedro");
   expect(game.purchaseTrainCard("pedro", engine.id)).toBe(engine);

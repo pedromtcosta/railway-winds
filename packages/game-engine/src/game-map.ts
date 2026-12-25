@@ -1,10 +1,13 @@
+/** Unique identifier for one physical track on a map, including a particular parallel track. */
 export type RouteId = string;
 
+/** A junction identified by name across route endpoints and objectives. */
 export interface City {
   /** Identifies the city across route endpoints on a map. */
   readonly name: string;
 }
 
+/** Printed track colors. Grey lets the claimant choose a single payment color. */
 export type RouteColor =
   | "black"
   | "blue"
@@ -16,7 +19,9 @@ export type RouteColor =
   | "white"
   | "yellow";
 
+/** Map data shared by every kind of track. */
 interface Connection {
+  /** Stable key used to select this specific track when building a route. */
   readonly id: RouteId;
   /** An unordered pair of cities. Multiple routes can connect the same pair. */
   readonly endpoints: readonly [City, City];
@@ -24,36 +29,67 @@ interface Connection {
   readonly length: number;
 }
 
+/** An undirected track whose type determines its payment and reveal rules. */
 export type Route = Connection & (
-  | { readonly type: "regular"; readonly color: Exclude<RouteColor, "grey"> }
-  | { readonly type: "grey"; readonly color: "grey" }
   | {
+      /** Marks a track paid for with its printed color and any wildcard locomotives. */
+      readonly type: "regular";
+      /** Required color for colored cards in the base payment. */
+      readonly color: Exclude<RouteColor, "grey">;
+    }
+  | {
+      /** Marks a track where the player chooses the payment color. */
+      readonly type: "grey";
+      /** Grey permits a single chosen color plus locomotives. */
+      readonly color: "grey";
+    }
+  | {
+      /** Marks a crossing that requires locomotives in the base payment. */
       readonly type: "ferry";
-      readonly color: "grey"
+      /** Ferries accept any one color for the rest of the payment. */
+      readonly color: "grey";
+      /** Minimum number of locomotives included in the route's base cost. */
       readonly requiredLocomotives: number;
     }
-  | { readonly type: "underground"; readonly color: RouteColor }
+  | {
+      /** Marks a track that reveals up to three cards to determine a surcharge. */
+      readonly type: "underground";
+      /** Printed payment color, or grey to allow a color chosen by the player. */
+      readonly color: RouteColor;
+    }
 );
 
+/** The route variant used to select the applicable construction rules. */
 export type RouteType = Route["type"];
 
+/** Station limits and payment rules for a particular map. */
 export interface StationRules {
   /** Cost in train cards for each successive station built by one player. */
   readonly costs: readonly number[];
+  /** Whether all colored cards in a station payment must share one color. */
   readonly requireSameColor: boolean;
+  /** Whether locomotives may contribute to the station cost. */
   readonly allowLocomotives: boolean;
 }
 
+/** Rules that vary by board alongside its route layout. */
 interface GameMapOptions {
+  /** Target size of the face-up train card row. Defaults to zero. */
   readonly visibleTrainCardCount?: number;
+  /** Station payment schedule and restrictions. Omit to disable station building. */
   readonly stationRules?: StationRules;
 }
 
+/** A validated network of routes together with the rules specific to its board. */
 export class GameMap {
+  /** Every physical track on the board, including parallel tracks. */
   readonly routes: readonly Route[];
+  /** Number of visible train cards to offer when the supply permits. */
   readonly visibleTrainCardCount: number;
+  /** Station construction rules, if this board supports stations. */
   readonly stationRules?: StationRules;
 
+  /** Copy the routes and board settings after checking connectivity, route costs, and configuration bounds. */
   constructor(routes: readonly Route[], { visibleTrainCardCount = 0, stationRules }: GameMapOptions = {}) {
     if (!Number.isSafeInteger(visibleTrainCardCount) || visibleTrainCardCount < 0) {
       throw new RangeError("Visible train card count must be a non-negative integer.");
@@ -70,6 +106,7 @@ export class GameMap {
     }
   }
 
+  /** Find a city by its exact name among the route endpoints. Returns undefined if the name is absent. */
   findCity(name: string): City | undefined {
     for (const route of this.routes) {
       const city = route.endpoints.find(endpoint => endpoint.name === name);
@@ -78,12 +115,14 @@ export class GameMap {
   }
 }
 
+/** Check unique track IDs, payable route lengths and ferry costs, and reachability of every endpoint. */
 function validateRoutes(routes: readonly Route[]): void {
   if (routes.length === 0) return;
 
   const ids = new Set<RouteId>();
   const adjacency = new Map<string, Set<string>>();
 
+  /** Get or create the set of neighboring city names used by the connectivity walk. */
   function neighborsOf(city: string): Set<string> {
     let neighbors = adjacency.get(city);
     if (!neighbors) {

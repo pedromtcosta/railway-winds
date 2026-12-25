@@ -9,6 +9,7 @@ branch_ref=$(git symbolic-ref --quiet HEAD) || {
 branch=${branch_ref#refs/heads/}
 message_file="$repo_root/.commit-messages/$branch"
 
+# Commit the staged files using the message prepared for the current branch.
 commit_staged() {
   if [ ! -f "$message_file" ] || [ ! -s "$message_file" ]; then
     echo "Write a commit message to .commit-messages/$branch first." >&2

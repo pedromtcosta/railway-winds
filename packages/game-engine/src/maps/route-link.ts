@@ -1,5 +1,9 @@
 import type { City, Route } from "../game-map";
 
+/**
+ * Create a route builder for one map. Each city pair has its own counter for parallel tracks.
+ * @returns A function that takes two city keys and a length and returns the track's ID, endpoints, and length.
+ */
 export function createRouteLink<Key extends string>(cities: Record<Key, City>) {
   const tracksPerPair = new Map<string, number>();
 

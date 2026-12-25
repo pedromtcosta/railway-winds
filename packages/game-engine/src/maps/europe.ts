@@ -2,6 +2,7 @@ import { Objective } from "../game";
 import { GameMap, type City } from "../game-map";
 import { createRouteLink } from "./route-link";
 
+/** City objects shared by routes and objective endpoints on this board. */
 const cities = {
   edinburgh: { name: "Edinburgh" },
   london: { name: "London" },
@@ -52,8 +53,10 @@ const cities = {
   vilnius: { name: "Vilnius" },
 } satisfies Record<string, City>;
 
+/** Assign track IDs in definition order, numbering additional tracks between the same cities. */
 const link = createRouteLink(cities);
 
+/** Europe's route network, visible train card count, and station rules. */
 export const europeMap = new GameMap([
   { ...link("edinburgh", "london", 4), type: "regular", color: "black" },
   { ...link("edinburgh", "london", 4), type: "regular", color: "orange" },
@@ -185,6 +188,7 @@ export const europeMap = new GameMap([
   stationRules: { costs: [1, 2, 3], requireSameColor: true, allowLocomotives: true },
 });
 
+/** Objective definitions used to create the physical ticket deck for Europe. */
 export const europeObjectives: Array<Objective> = [
   { endpoints: [cities.cadiz, cities.stockholm], points: 21 },
   { endpoints: [cities.edinburgh, cities.athens], points: 21 },

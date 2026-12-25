@@ -7,18 +7,26 @@ import {
 } from "./route-claim";
 import { createEuropeTrainCards, type TrainCard } from "./train-cards";
 
+/** A ticket describing a connection between two cities and its point value. */
 export type Objective = {
+  /** Cities the ticket asks the player to connect. */
   readonly endpoints: readonly [City, City];
+  /** Point value printed on this objective. */
   readonly points: number;
 };
 
+/** A physical objective ticket with its own deck ID, even when another copy has the same endpoints and value. */
 export type ObjectiveCard = Objective & Card;
 
+/** A player's station occupying one city on the map. */
 export interface Station {
+  /** ID of the player who paid to build the station. */
   readonly playerId: string;
+  /** The map city occupied by this station. */
   readonly city: City;
 }
 
+/** Identify each ticket by its unordered city names, point value, and copy number. */
 function makeObjectiveCards(objectives: readonly Objective[]): ObjectiveCard[] {
   const copies = new Map<string, number>();
   return objectives.map(objective => {
@@ -30,24 +38,37 @@ function makeObjectiveCards(objectives: readonly Objective[]): ObjectiveCard[] {
   });
 }
 
+/** Turn order shared with callers that only need the list of seated players. */
 export interface GameState {
+  /** Player IDs in the order they take turns. */
   readonly playerIds: readonly string[];
 }
 
+/** Overrides for the map, card supplies, and shuffle used when starting a game. */
 export interface GameOptions {
+  /** Board and station rules to use. Defaults to the Europe map. */
   readonly map?: GameMap;
+  /** Physical train cards to shuffle and deal. Defaults to the Europe train deck. */
   readonly trainCards?: readonly TrainCard[];
+  /** Tickets to assign IDs and shuffle. Defaults to the Europe objectives. */
   readonly objectives?: readonly Objective[];
+  /** Index selector used by both decks for their initial shuffles and subsequent refills. */
   readonly randomIndex?: RandomIndex;
 }
 
+/** Cards and outstanding objective choices for one player. */
 interface PlayerHand {
+  /** Train cards this player currently holds, including any proposed underground payment. */
   trainCards: TrainCard[];
+  /** Opening tickets awaiting confirmation, then the objectives this player has kept. */
   objectives: ObjectiveCard[];
+  /** Fresh tickets awaiting a decision after drawing objectives during a turn. */
   offeredObjectives: ObjectiveCard[];
+  /** Tracks whether the player can still exchange tickets or has finished the opening selection. */
   opening: "dealt" | "exchanged" | "ready";
 }
 
+/** Resolve distinct IDs to cards in hand order. Throws if an ID is repeated or missing. */
 function selectCards<T extends Card>(hand: readonly T[], ids: readonly string[]): T[] {
   const requested = new Set(ids);
   const selected = hand.filter(card => requested.has(card.id));
@@ -55,22 +76,42 @@ function selectCards<T extends Card>(hand: readonly T[], ids: readonly string[])
   return selected;
 }
 
+/** Number of cards dealt to each player from each deck during setup. */
 const startingHandSize = 4;
+/** Number of train-card picks available at the start of a turn. */
 const trainCardPicksPerTurn = 2;
 
+/** Runs the opening deal and player turns, including card payments and ownership of routes and stations. */
 export class Game implements GameState {
+  /** Player IDs in turn order, fixed at the opening deal. */
   readonly playerIds: readonly string[];
+  /** Board whose routes, cities, visible row size, and station rules apply to this game. */
   readonly map: GameMap;
+  /** Mutable hands keyed by the seated players' IDs. */
   readonly #hands = new Map<string, PlayerHand>();
+  /** Train supply shared by blind draws, visible refills, and underground reveals. */
   readonly #trains: Deck<TrainCard>;
+  /** Objective supply. Exchanged and discarded tickets stay out of circulation. */
   readonly #objectives: Deck<ObjectiveCard>;
+  /** Face-up train cards in their current slots. Purchases replace the card in the chosen slot. */
   readonly #visibleTrainCards: TrainCard[] = [];
+  /** Built stations in placement order. */
   readonly #stations: Station[] = [];
+  /** Physical routes that players have successfully paid for. */
   readonly #claimedRoutes: RouteClaim[] = [];
+  /** Underground attempt awaiting its claimant's decision on the revealed surcharge. */
   #underground?: RouteBuildDetails;
+  /** Index of the active seat once everyone confirms their opening objectives. */
   #turn = 0;
+  /** Train picks left this turn. A pending objective or underground decision uses both picks. */
   #picksRemaining = trainCardPicksPerTurn;
 
+  /**
+   * Shuffle both supplies, deal four cards from each to every player in round-robin order, then fill the visible row.
+   * @param playerIds - Unique player IDs in turn order. The first seat opens play.
+   * @param options - Optional board, card supplies, and source of shuffle indices.
+   * @throws If player IDs repeat or either supply is too small for the opening deal.
+   */
   constructor(playerIds: readonly string[], options: GameOptions = {}) {
     if (new Set(playerIds).size !== playerIds.length) throw new Error("Player IDs must be unique.");
     const objectives = options.objectives ?? europeObjectives;
@@ -97,17 +138,25 @@ export class Game implements GameState {
     this.#visibleTrainCards.push(...this.#trains.draw(this.map.visibleTrainCardCount));
   }
 
+  /** Train pile counts and the hash from the most recent shuffle. */
   get trainDeck() { return this.#trains.state; }
+  /** Objective pile counts and the hash of the initial ticket shuffle. */
   get objectiveDeck() { return this.#objectives.state; }
+  /** Snapshot of the train cards currently available to purchase, in slot order. */
   get visibleTrainCards(): readonly TrainCard[] { return [...this.#visibleTrainCards]; }
+  /** Snapshot of station placements and their owners. */
   get stations(): readonly Station[] { return [...this.#stations]; }
+  /** Snapshot of the tracks that players own. */
   get claimedRoutes(): readonly RouteClaim[] { return [...this.#claimedRoutes]; }
+  /** The original reveal and base payment while an underground surcharge is pending. */
   get pendingUnderground(): RouteBuildDetails | undefined { return this.#underground; }
 
+  /** Train picks left for the current seat. Returns zero during setup or a pending decision. */
   get trainCardPicksRemaining(): number {
     return this.currentPlayerId === undefined ? 0 : this.#picksRemaining;
   }
 
+  /** Play moves from opening selection to turns once every player confirms their objectives. */
   get phase(): "opening" | "turns" {
     for (const hand of this.#hands.values()) {
       if (hand.opening !== "ready") return "opening";
@@ -115,25 +164,34 @@ export class Game implements GameState {
     return "turns";
   }
 
+  /** ID of the player who may act during turns, or undefined during the opening or with no seats. */
   get currentPlayerId(): string | undefined {
     return this.phase === "turns" ? this.playerIds[this.#turn] : undefined;
   }
 
+  /** Look up the mutable hand for a seated player. Throws for an unknown ID. */
   #hand(playerId: string): PlayerHand {
     const hand = this.#hands.get(playerId);
     if (!hand) throw new Error("Unknown player.");
     return hand;
   }
 
+  /** Read a player's train cards, objectives, pending offer, and opening status as a snapshot. */
   hand(playerId: string) {
     const { trainCards, objectives, offeredObjectives, opening } = this.#hand(playerId);
     return {
-      trainCards: [...trainCards], objectives: [...objectives],
-      offeredObjectives: [...offeredObjectives], opening,
+      /** Train cards the player currently holds. */
+      trainCards: [...trainCards],
+      /** Opening tickets during setup, then the tickets the player has kept. */
+      objectives: [...objectives],
+      /** Tickets awaiting a decision after an in-turn objective draw. */
+      offeredObjectives: [...offeredObjectives],
+      /** Whether the player may still exchange opening tickets or has confirmed their choice. */
+      opening,
     };
   }
 
-  /** Replace any subset once, before confirming the objectives to keep. */
+  /** Exchange the selected opening ticket IDs for the same number of fresh tickets, once per player. */
   replaceObjectives(playerId: string, ids: readonly string[]): void {
     const hand = this.#hand(playerId);
     if (hand.opening !== "dealt") throw new Error("The opening exchange is already complete.");
@@ -145,7 +203,10 @@ export class Game implements GameState {
     hand.opening = "exchanged";
   }
 
-  /** Confirm the opening hand or choose from the latest objective draw. */
+  /**
+   * Keep the selected ticket IDs and permanently discard the rest of the offer.
+   * Keep at least two during setup or at least one from a later draw. A later selection ends the turn.
+   */
   keepObjectives(playerId: string, ids: readonly string[]): void {
     const hand = this.#hand(playerId);
     const opening = hand.opening !== "ready";
@@ -165,6 +226,7 @@ export class Game implements GameState {
     }
   }
 
+  /** Get the active player's hand. Any pending objective choice or underground payment must be resolved first. */
   #activeHand(playerId: string): PlayerHand {
     if (this.currentPlayerId !== playerId) throw new Error("It is not this player's turn.");
     if (this.#underground) throw new Error("Resolve the underground payment first.");
@@ -173,12 +235,14 @@ export class Game implements GameState {
     return hand;
   }
 
+  /** Require the active player to have both train picks available for a full-turn action. */
   #startOfTurnHand(playerId: string): PlayerHand {
     const hand = this.#activeHand(playerId);
     if (this.#picksRemaining < trainCardPicksPerTurn) throw new Error("Choose your second train card.");
     return hand;
   }
 
+  /** Offer up to three fresh tickets at the start of a turn. The player must keep at least one to pass play. */
   drawObjectives(playerId: string): ObjectiveCard[] {
     const hand = this.#startOfTurnHand(playerId);
     const offer = this.#objectives.draw(3);
@@ -188,17 +252,20 @@ export class Game implements GameState {
     return [...offer];
   }
 
+  /** Clear the pending claim, pass play to the next seat, and restore its two train picks. */
   #nextTurn(): void {
     this.#underground = undefined;
     this.#turn = (this.#turn + 1) % this.playerIds.length;
     this.#picksRemaining = trainCardPicksPerTurn;
   }
 
+  /** Number of cards available for blind draws, including recyclable discards. */
   get #availableInDeck(): number {
     const { drawCount, discardCount } = this.trainDeck;
     return drawCount + discardCount;
   }
 
+  /** Add a picked card to the hand and pass the turn when the picks are spent or there is no legal second pick. */
   #takeCard(hand: PlayerHand, card: TrainCard, picksUsed: number): TrainCard {
     hand.trainCards.push(card);
     this.#picksRemaining -= picksUsed;
@@ -207,6 +274,7 @@ export class Game implements GameState {
     return card;
   }
 
+  /** Take one blind train card. A locomotive drawn this way also costs one pick. */
   drawTrainCard(playerId: string): TrainCard {
     const hand = this.#activeHand(playerId);
     const [card] = this.#trains.draw(1);
@@ -214,6 +282,7 @@ export class Game implements GameState {
     return this.#takeCard(hand, card, 1);
   }
 
+  /** Take a visible card by ID and refill its slot if possible. Taking a visible locomotive costs both picks. */
   purchaseTrainCard(playerId: string, cardId: string): TrainCard {
     const hand = this.#activeHand(playerId);
     const slot = this.#visibleTrainCards.findIndex(card => card.id === cardId);
@@ -225,6 +294,7 @@ export class Game implements GameState {
     return this.#takeCard(hand, card, cost);
   }
 
+  /** Spend the entire turn discarding the selected train cards from the player's hand. */
   payTrainCards(playerId: string, ids: readonly string[]): void {
     const hand = this.#startOfTurnHand(playerId);
     if (ids.length === 0) throw new Error("Select at least one train card to pay.");
@@ -233,6 +303,7 @@ export class Game implements GameState {
     this.#nextTurn();
   }
 
+  /** Discard the payment and refill any empty visible slots before removing the paid cards from the hand. */
   #spendTrainCards(hand: PlayerHand, paid: readonly TrainCard[]): void {
     const vacancies = this.map.visibleTrainCardCount - this.#visibleTrainCards.length;
     const refill = this.#trains.discardAndDraw(paid, vacancies);
@@ -240,6 +311,14 @@ export class Game implements GameState {
     this.#visibleTrainCards.push(...refill);
   }
 
+  /**
+   * Attempt to buy one physical track as the player's full-turn action.
+   * @param playerId - Active player who will own the track if the claim succeeds.
+   * @param routeId - ID of the specific track, including which parallel track to claim.
+   * @param cardIds - Distinct cards from the player's hand covering the route's base cost.
+   * @returns The claim outcome and any underground reveal. Use {@link Game.resolveUnderground} when payment is pending.
+   * @throws If the turn, track, or base payment is invalid. Base payment is checked before any reveal.
+   */
   buildRoute(playerId: string, routeId: RouteId, cardIds: readonly string[]): RouteBuildResult {
     const hand = this.#startOfTurnHand(playerId);
     const route = this.map.routes.find(route => route.id === routeId);
@@ -266,7 +345,12 @@ export class Game implements GameState {
     return { ...attempt, status: "payment-required" };
   }
 
-  /** Pay the revealed surcharge, or pass null to decline and end the turn. */
+  /**
+   * Resolve the claimant's pending underground payment using the original reveal.
+   * @param playerId - Player who made the pending claim.
+   * @param extraCardIds - Additional matching cards, or null to decline and keep the base payment.
+   * @returns The completed or declined attempt. Either outcome ends the turn.
+   */
   resolveUnderground(playerId: string, extraCardIds: readonly string[] | null): RouteBuildResult {
     const attempt = this.#underground;
     if (!attempt || attempt.playerId !== playerId) throw new Error("No underground payment for this player.");
@@ -281,6 +365,7 @@ export class Game implements GameState {
     return this.#completeRoute(hand, attempt, [...attempt.baseCards, ...extra]);
   }
 
+  /** Spend the agreed cards, record ownership of the track, and pass play to the next seat. */
   #completeRoute(hand: PlayerHand, attempt: RouteBuildDetails, paid: readonly TrainCard[]): RouteBuildResult {
     this.#spendTrainCards(hand, paid);
     this.#claimedRoutes.push(Object.freeze({ playerId: attempt.playerId, route: attempt.route }));
@@ -288,6 +373,13 @@ export class Game implements GameState {
     return { ...attempt, status: "built" };
   }
 
+  /**
+   * Build the player's next station as a full turn in an unoccupied city.
+   * @param playerId - Active player whose station cost and hand are used.
+   * @param cityName - Name of a city on the active map.
+   * @param cardIds - Cards paying the map's cost for this player's next station.
+   * @returns The station and its owner after payment succeeds.
+   */
   buildStation(playerId: string, cityName: string, cardIds: readonly string[]): Station {
     const hand = this.#startOfTurnHand(playerId);
     const city = this.map.findCity(cityName);
@@ -315,6 +407,7 @@ export class Game implements GameState {
   }
 }
 
+/** Create a game in the supplied seating order, using the Europe board and decks by default. */
 export function createGame(playerIds: readonly string[], options?: GameOptions): Game {
   return new Game(playerIds, options);
 }
