@@ -14,6 +14,8 @@ under `packages/`. Keep the Game Engine independent of the UI and networking.
    Use the full branch name, including slashes, and create parent directories
    as needed. For example, `local-pr/game-map` uses `.commit-messages/local-pr/game-map`.
    Leave the changes staged for the user to commit with `bun run pr:commit`.
+   If user asks for changes on a `local-pr/*` branch, the message at `.commit-messages/<branch>`
+   should be revisited.
 3. Limit each local PR to **2,000 added plus deleted text lines**. A replaced
    line counts as two. Count source, tests, docs, generated files and lockfiles.
    Git reports binary files separately. Identify them in the review summary.
