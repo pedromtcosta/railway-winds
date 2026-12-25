@@ -15,6 +15,18 @@ interface DeckOptions {
   readonly randomIndex?: RandomIndex;
   /** Whether to shuffle discards back underneath the draw pile when a draw runs short. Defaults to true. */
   readonly recycleDiscards?: boolean;
+  /** Receive each committed shuffle digest in order, including the initial shuffle. */
+  readonly onShuffle?: (hash: string) => void;
+}
+
+/** Constraint for a visible row when an ordinary redeal exceeds its limit again. */
+interface RowLimit<T> {
+  /** Target number of visible cards. */
+  readonly size: number;
+  /** Maximum number matching the restricted face. */
+  readonly maximum: number;
+  /** Identify cards of the restricted face. */
+  readonly matches: (card: T) => boolean;
 }
 
 /** Owns one supply of uniquely identified cards and tracks moves between the draw pile, hands, and discards. */
@@ -25,21 +37,26 @@ export class Deck<T extends Card> {
   #discardPile: T[] = [];
   /** Physical card objects currently drawn from this deck and eligible to be discarded. */
   readonly #deck = new Set<T>();
-  /** Digest of the entire draw order immediately after the most recent shuffle. */
-  #lastShuffleHash: string;
+  /** Digests in shuffle order, including repeated orders. */
+  readonly #hashes: string[] = [];
+  /** Observer used by the game to record shuffles across decks. */
+  readonly #onShuffle?: (hash: string) => void;
+  /** Defer notifications until a compound deck operation succeeds. */
+  #inTransaction = false;
   /** Chooses which card to swap at each step of a shuffle. */
   readonly #randomIndex: RandomIndex;
   /** Controls whether discarded cards can be used to satisfy a future draw. */
   readonly #recycleDiscards: boolean;
 
   /** Check that physical IDs are unique and shuffle a copy of the starting supply. */
-  constructor(cards: readonly T[], { randomIndex = randomInt, recycleDiscards = true }: DeckOptions = {}) {
+  constructor(cards: readonly T[], { randomIndex = randomInt, recycleDiscards = true, onShuffle }: DeckOptions = {}) {
     if (new Set(cards.map(card => card.id)).size !== cards.length) {
       throw new Error("Every card in a deck needs a unique ID.");
     }
     this.#randomIndex = randomIndex;
     this.#recycleDiscards = recycleDiscards;
-    this.#lastShuffleHash = this.#shuffleBelow(cards);
+    this.#onShuffle = onShuffle;
+    this.#shuffle(cards, []);
   }
 
   /** Return pile sizes and the last shuffle digest without exposing the hidden draw order. */
@@ -50,23 +67,110 @@ export class Deck<T extends Card> {
       /** Cards currently in the discard pile. */
       discardCount: this.#discardPile.length,
       /** SHA-256 of the UTF-8 JSON array of physical IDs, top first, immediately after a shuffle. */
-      lastShuffleHash: this.#lastShuffleHash,
+      lastShuffleHash: this.#hashes[this.#hashes.length - 1],
+      /** Digest of each committed order, oldest first. */
+      shuffleHashes: [...this.#hashes],
     };
   }
 
-  /** Shuffle the supplied cards beneath the remaining ones and hash the combined top-first order. */
-  #shuffleBelow(cards: readonly T[]): string {
+  /** Shuffle a suffix, optionally arrange its opening row, and record the complete top-first order. */
+  #shuffle(cards: readonly T[], prefix: readonly T[], arrange?: (order: T[]) => void): void {
     const shuffled = [...cards];
     for (let i = shuffled.length - 1; i > 0; i--) {
       const j = this.#randomIndex(i + 1);
       if (!Number.isInteger(j) || j < 0 || j > i) throw new RangeError("Invalid shuffle index.");
       [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
     }
-    const pile = this.#drawPile.concat(shuffled);
+    arrange?.(shuffled);
+    const pile = prefix.concat(shuffled);
     const order = pile.map(card => card.id);
     const hash = createHash("sha256").update(JSON.stringify(order)).digest("hex");
     this.#drawPile = pile;
-    return hash;
+    this.#hashes.push(hash);
+    if (!this.#inTransaction) this.#onShuffle?.(hash);
+  }
+
+  /** Run a compound draw/refill atomically, including its shuffle history. */
+  transaction<R>(action: () => R): R {
+    const draw = [...this.#drawPile];
+    const discard = [...this.#discardPile];
+    const held = new Set(this.#deck);
+    const nested = this.#inTransaction;
+    const historyLength = this.#hashes.length;
+    this.#inTransaction = true;
+    let result: R;
+    try {
+      result = action();
+    } catch (error) {
+      this.#drawPile = draw;
+      this.#discardPile = discard;
+      this.#deck.clear();
+      for (const card of held) this.#deck.add(card);
+      this.#hashes.length = historyLength;
+      throw error;
+    } finally {
+      this.#inTransaction = nested;
+    }
+    if (!nested) {
+      for (const hash of this.#hashes.slice(historyLength)) this.#onShuffle?.(hash);
+    }
+    return result;
+  }
+
+  /** Draw the first matching card, leaving every other card in its previous order. */
+  drawMatching(matches: (card: T) => boolean): T {
+    const index = this.#drawPile.findIndex(matches);
+    if (index < 0) throw new Error("No matching card in the draw pile.");
+    const [card] = this.#drawPile.splice(index, 1);
+    this.#deck.add(card);
+    return card;
+  }
+
+  /** Count matching cards in the live pile without exposing its order. */
+  countInDrawPile(matches: (card: T) => boolean): number {
+    return this.#drawPile.filter(matches).length;
+  }
+
+  /** Recycle all discards beneath the live pile and record the combined order. */
+  recycleDiscards(): void {
+    if (!this.#recycleDiscards || !this.#discardPile.length) return;
+    this.#shuffle(this.#discardPile, this.#drawPile);
+    this.#discardPile = [];
+  }
+
+  /**
+   * Return drawn cards to the live pile and shuffle the whole pile. For a constrained redeal,
+   * move excess matches out of the opening row and return the number of cards that can be shown.
+   */
+  reshuffleDrawn(cards: readonly T[], rowLimit?: RowLimit<T>): number {
+    this.#validateDiscard(cards);
+    let available = this.#drawPile.length + cards.length;
+    this.#shuffle([...this.#drawPile, ...cards], [], order => {
+      if (!rowLimit) return;
+      const row: T[] = [];
+      const rest: T[] = [];
+      let matching = 0;
+      for (const card of order) {
+        const match = rowLimit.matches(card);
+        if (row.length < rowLimit.size && (!match || matching < rowLimit.maximum)) {
+          row.push(card);
+          if (match) matching++;
+        } else {
+          rest.push(card);
+        }
+      }
+      available = row.length;
+      order.splice(0, order.length, ...row, ...rest);
+    });
+    for (const card of cards) this.#deck.delete(card);
+    return available;
+  }
+
+  /** Require distinct physical cards currently outside the piles. */
+  #validateDiscard(cards: readonly T[]): void {
+    if (new Set(cards).size !== cards.length || cards.some(card => !this.#deck.has(card))) {
+      throw new Error("Only distinct cards drawn from this deck can be discarded.");
+    }
   }
 
   /** Draw up to count cards. Recycle discards only when the current pile falls short. */
@@ -88,12 +192,10 @@ export class Deck<T extends Card> {
    */
   discardAndDraw(cards: readonly T[], count: number): T[] {
     if (!Number.isSafeInteger(count) || count < 0) throw new RangeError("Invalid draw count.");
-    if (new Set(cards).size !== cards.length || cards.some(card => !this.#deck.has(card))) {
-      throw new Error("Only distinct cards drawn from this deck can be discarded.");
-    }
+    this.#validateDiscard(cards);
     const discards = cards.length ? this.#discardPile.concat(cards) : this.#discardPile;
     if (this.#recycleDiscards && count > this.#drawPile.length && discards.length > 0) {
-      this.#lastShuffleHash = this.#shuffleBelow(discards);
+      this.#shuffle(discards, this.#drawPile);
       this.#discardPile = [];
     } else {
       this.#discardPile = discards;

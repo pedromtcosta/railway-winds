@@ -60,7 +60,7 @@ test("Europe charges each player one, two and three matching cards for successiv
   expect(game.trainDeck.discardCount).toBe(9);
   expect(game.stations.map(station => station.playerId)).toEqual(["ana", "pedro", "ana", "pedro", "ana"]);
   // Give the turn back to Ana and check that she has used up all three stations.
-  game.payTrainCards("pedro", ["l2"]);
+  game.buildRoute("pedro", "route-0", ["l2"]);
   expect(() => game.buildStation("ana", "Lake", [])).toThrow(/no stations left/i);
   expect(game.currentPlayerId).toBe("ana");
 });
@@ -73,7 +73,7 @@ test.each([
   start(game);
   // Occupy East, then give the next attempt to either Ana herself or Pedro.
   game.buildStation("ana", "East", ["r1"]);
-  if (builder === "ana") game.payTrainCards("pedro", ["b1"]);
+  if (builder === "ana") game.buildRoute("pedro", "route-0", ["b1"]);
 
   // Even with the correct payment, the city stays occupied and the builder keeps the cards and turn.
   const hand = game.hand(builder);

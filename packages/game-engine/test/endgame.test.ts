@@ -83,7 +83,7 @@ test("the trigger seat goes last and another player crossing the threshold canno
   expect(game.trainCardPicksRemaining).toBe(0);
   expect(game.scores?.map(score => score.playerId)).toEqual([...game.playerIds]);
   expect(() => game.drawTrainCard("cy")).toThrow();
-  expect(() => game.payTrainCards("ben", [])).toThrow();
+  expect(() => game.passTurn("ben")).toThrow();
   expect(() => game.chooseStationRoutes("ben", [])).toThrow();
 });
 

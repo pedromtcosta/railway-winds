@@ -176,7 +176,25 @@ export function scoreGame(map: GameMap, claims: readonly RouteClaim[], players: 
   const leaders = scores.filter(score => score.longestRouteLength === longest && longest > 0);
   return Object.freeze(scores.map(score => {
     const longestRoutePoints = leaders.includes(score) ? map.endgame.longestRoutePoints / leaders.length : 0;
-    const total = score.objectivePoints + score.routePoints + longestRoutePoints + score.unusedStationPoints;
+    const total = score.objectivePoints + score.routePoints + score.unusedStationPoints + longestRoutePoints;
     return Object.freeze({ ...score, longestRoutePoints, total });
   }));
+}
+
+/** Final outcome after breaking a points tie by the number of completed tickets. */
+export interface GameResult {
+  /** A sole winner or a draw between all remaining leaders. */
+  readonly status: "winner" | "draw";
+  /** Winning or tied player IDs, in the original seating order. */
+  readonly playerIds: readonly string[];
+}
+
+/** Compare final points first, then completed ticket counts. Seats still tied share the draw. */
+export function determineResult(scores: readonly PlayerScore[]): GameResult {
+  const highest = Math.max(...scores.map(score => score.total));
+  const leaders = scores.filter(score => score.total === highest)
+    .map(score => ({ id: score.playerId, completed: score.objectives.filter(ticket => ticket.completed).length }));
+  const most = Math.max(...leaders.map(leader => leader.completed));
+  const playerIds = leaders.filter(leader => leader.completed === most).map(leader => leader.id);
+  return Object.freeze({ status: playerIds.length === 1 ? "winner" : "draw", playerIds: Object.freeze(playerIds) });
 }

@@ -24,7 +24,10 @@ function setup(trainCount = 12, objectiveCount = 16) {
     points: i + 1,
   }));
   const trains = createEuropeTrainCards().slice(-trainCount);
-  return createGame(players, { map: new GameMap([]), trainCards: trains, objectives, randomIndex: upper => upper - 1 });
+  const map = new GameMap([1, 3].map(length => ({
+    id: String(length), length, endpoints: [{ name: "Junction" }, { name: "End" }], type: "grey", color: "grey",
+  })));
+  return createGame(players, { map, trainCards: trains, objectives, randomIndex: upper => upper - 1 });
 }
 
 /** Confirm all tickets in a player's opening hand to make that seat ready. */
@@ -35,25 +38,26 @@ function keepAll(game: Game, playerId: string) {
 test("the opening deals four train cards and four objectives per player before turns begin", () => {
   const game = createGame(players);
   const dealt = players.map(id => game.hand(id));
-  // Two seats take eight distinct cards from each deck. Seven more train cards go face up.
+  // Two seats take eight distinct cards from each deck. Five more train cards go face up.
   for (const hand of dealt) {
     expect(hand.trainCards).toHaveLength(4);
     expect(hand.objectives).toHaveLength(4);
   }
   expect(new Set(dealt.flatMap(hand => ids(hand.trainCards))).size).toBe(8);
   expect(new Set(dealt.flatMap(hand => ids(hand.objectives))).size).toBe(8);
-  expect(game.visibleTrainCards).toHaveLength(7);
-  expect(new Set([...dealt.flatMap(hand => ids(hand.trainCards)), ...ids(game.visibleTrainCards)]).size).toBe(15);
-  expect(game.trainDeck.drawCount).toBe(95);
+  expect(game.visibleTrainCards).toHaveLength(5);
+  expect(new Set([...dealt.flatMap(hand => ids(hand.trainCards)), ...ids(game.visibleTrainCards)]).size).toBe(13);
+  expect(game.trainDeck.drawCount).toBe(97);
   expect(game.trainCardPicksRemaining).toBe(0);
   expect(game.currentPlayerId).toBeUndefined();
   expect(game.phase).toBe("opening");
-  // Pedro confirms first. Ana gets the first turn only after she also confirms.
-  keepAll(game, "pedro");
+  // The predetermined first seat confirms first, and gets the first turn once both seats are ready.
+  expect(() => keepAll(game, "pedro")).toThrow(/seating order/);
+  keepAll(game, "ana");
   expect(() => game.purchaseTrainCard("ana", game.visibleTrainCards[0].id)).toThrow();
   expect(() => game.drawTrainCard("ana")).toThrow();
-  expect(() => game.payTrainCards("pedro", [dealt[1].trainCards[0].id])).toThrow();
-  keepAll(game, "ana");
+  expect(() => game.passTurn("pedro")).toThrow();
+  keepAll(game, "pedro");
   expect(game.phase).toBe("turns");
   expect(game.currentPlayerId).toBe("ana");
 });
@@ -63,7 +67,7 @@ test("objective IDs identify physical copies and their shuffle hash follows thei
   const other: Objective = { endpoints: [{ name: "East" }, { name: "North" }], points: 5 };
   /** Deal the supplied ticket definitions in order to a single player. */
   const deal = (objectives: Objective[]) =>
-    createGame(["ana"], { objectives, randomIndex: upper => upper - 1 });
+    createGame(["ana"], { map: new GameMap([]), objectives, randomIndex: upper => upper - 1 });
   // Swap two pairs of identical tickets. Each copy keeps its ID, but the recorded order changes.
   const first = deal([objective, objective, other, other]);
   const second = deal([other, other, objective, objective]);
@@ -166,7 +170,7 @@ test("an objective turn offers three fresh cards and adds only the selected card
   expect(() => game.keepObjectives("ana", [offer[0].id, offer[0].id])).toThrow();
   expect(() => game.drawObjectives("ana")).toThrow();
   expect(() => game.drawTrainCard("ana")).toThrow();
-  expect(() => game.payTrainCards("ana", [game.hand("ana").trainCards[0].id])).toThrow();
+  expect(() => game.passTurn("ana")).toThrow();
   expect(game.hand("ana").offeredObjectives).toEqual(offer);
   expect(game.objectiveDeck.drawCount).toBe(2);
   expect(game.objectiveDeck.discardCount).toBe(0);
@@ -200,13 +204,13 @@ test("drawing objectives requires the active player's entire turn", () => {
   expect(game.trainCardPicksRemaining).toBe(1);
 });
 
-test("paying and drawing rotate turns and the last card in the pile is drawn first", () => {
+test("a route payment passes the turn and the last card in the pile is drawn first", () => {
   const game = setup(9);
   for (const id of players) keepAll(game, id);
   const beforePay = game.hand("ana").trainCards;
   const paid = beforePay.slice(0, 3);
-  // Ana pays three cards while one card remains in the pile. Pedro gets that original card on his first pick.
-  game.payTrainCards("ana", ids(paid));
+  // Ana claims three spaces while one card remains in the pile. Pedro gets that original card on his first pick.
+  game.buildRoute("ana", "3", ids(paid));
   expect(game.hand("ana").trainCards).toEqual(beforePay.slice(3));
   expect(game.trainDeck.discardCount).toBe(3);
   expect(game.trainDeck.drawCount).toBe(1);
@@ -237,16 +241,16 @@ test("failed payments and draws leave the hand, piles and active player intact",
   const other = game.hand("pedro").trainCards[0].id;
   // The opening deal emptied the pile. Try the wrong seat, invalid card IDs, and an empty draw.
   expect(() => game.drawTrainCard("pedro")).toThrow(/turn/);
-  expect(() => game.payTrainCards("pedro", [other])).toThrow();
-  expect(() => game.payTrainCards("ana", [own, other])).toThrow();
-  expect(() => game.payTrainCards("ana", [own, own])).toThrow();
-  expect(() => game.payTrainCards("ana", [])).toThrow();
+  expect(() => game.buildRoute("pedro", "1", [other])).toThrow();
+  expect(() => game.buildRoute("ana", "1", [own, other])).toThrow();
+  expect(() => game.buildRoute("ana", "1", [own, own])).toThrow();
+  expect(() => game.buildRoute("ana", "1", [])).toThrow();
   expect(() => game.drawTrainCard("ana")).toThrow(/empty/);
   expect(game.hand("ana")).toEqual(hand);
   expect(game.trainDeck).toEqual(deck);
   expect(game.currentPlayerId).toBe("ana");
   // Ana can still pay her own card, which then becomes Pedro's only available draw.
-  game.payTrainCards("ana", [own]);
+  game.buildRoute("ana", "1", [own]);
   expect(game.drawTrainCard("pedro").id).toBe(own);
   expect(game.currentPlayerId).toBe("ana");
 });

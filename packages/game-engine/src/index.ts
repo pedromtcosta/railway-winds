@@ -4,8 +4,8 @@ export type { City, EndgameRules, Route, RouteColor, RouteId, RouteType, Station
 export { Deck } from "./deck";
 export type { Card, RandomIndex } from "./deck";
 export { createGame, Game } from "./game";
-export type { GameOptions, GameState, Objective, ObjectiveCard, Station } from "./game";
+export type { GameOptions, GameState, Objective, ObjectiveCard, ShuffleRecord, Station } from "./game";
 export type { ClaimColor, RouteBuildDetails, RouteBuildResult, RouteClaim } from "./route-claim";
-export type { PlayerScore, ScoredObjective, StationChoice } from "./scoring";
+export type { GameResult, PlayerScore, ScoredObjective, StationChoice } from "./scoring";
 export { createEuropeTrainCards } from "./train-cards";
 export type { TrainCard, TrainCardColor } from "./train-cards";

@@ -122,7 +122,7 @@ test("the owner and an opponent cannot claim the same physical route again", () 
   expect(() => game.buildRoute("ben", grey.id, ["ben1", "ben2"])).toThrow(/already claimed/);
   expect(game.hand("ben")).toEqual(ben);
   // Give Ana another turn and try again as the owner. Even her second valid payment must be rejected.
-  game.payTrainCards("ben", ["ben4"]);
+  game.keepObjectives("ben", [game.drawObjectives("ben")[0].id]);
   const ana = game.hand("ana");
   expect(() => game.buildRoute("ana", grey.id, ["ana3", "ana4"])).toThrow(/already claimed/);
   expect(game.hand("ana")).toEqual(ana);
@@ -137,7 +137,7 @@ test.each(["same", "reversed"])("only a different player can take a parallel tra
   const adjacent: Route = { ...grey, id: "mill", endpoints: [west, { name: "Mill" }], length: 1 };
   const game = setup({ routes: [regular, parallel, adjacent] });
   game.buildRoute("ana", regular.id, ["ana1", "ana2"]);
-  game.payTrainCards("ben", ["ben4"]);
+  game.keepObjectives("ben", [game.drawObjectives("ben")[0].id]);
   expect(() => game.buildRoute("ana", parallel.id, ["ana3"])).toThrow(/parallel/);
   expect(game.claimedRoutes).toHaveLength(1);
   // Ana may build onward from West to Mill, and Ben may buy the parallel track Ana could not take.
@@ -255,7 +255,7 @@ test("a grey underground claim reveals three pile cards and charges for its chos
   expect(() => game.buildRoute("ana", route.id, ["ana2"])).toThrow(/underground/);
   expect(() => game.drawTrainCard("ana")).toThrow(/underground/);
   expect(() => game.purchaseTrainCard("ana", row[0].id)).toThrow(/underground/);
-  expect(() => game.payTrainCards("ana", ["ana2"])).toThrow(/underground/);
+  expect(() => game.buildStation("ana", "East", ["ana2"])).toThrow(/underground/);
   expect(() => game.drawObjectives("ana")).toThrow(/underground/);
   expect(() => game.buildStation("ana", east.name, ["ana2"])).toThrow(/underground/);
   expect(game.trainDeck.discardCount).toBe(3);
@@ -381,9 +381,9 @@ test("an underground reveal uses only the available cards, including when both p
 test("a short underground reveal draws the existing top card before recycled discards", () => {
   const route: Route = { ...tunnel, color: "grey" };
   let badShuffle = false;
-  const game = setup({ routes: [route], pile: ["blue"], randomIndex: upper => badShuffle ? -1 : upper - 1 });
+  const game = setup({ routes: [route, { ...grey, id: "spur", endpoints: [west, { name: "Mill" }] }], pile: ["blue"], randomIndex: upper => badShuffle ? -1 : upper - 1 });
   // Ana supplies two discards. Ben needs those plus the last blue draw-pile card for his reveal.
-  game.payTrainCards("ana", ["ana1", "ana4"]);
+  game.buildRoute("ana", "spur", ["ana1", "ana4"]);
   const deck = game.trainDeck;
   const before = game.hand("ben");
   // Force the required shuffle to fail, then retry from the same deck, hand, and turn.
@@ -392,7 +392,7 @@ test("a short underground reveal draws the existing top card before recycled dis
   expect(game.trainDeck).toEqual(deck);
   expect(game.currentPlayerId).toBe("ben");
   expect(game.hand("ben")).toEqual(before);
-  expect(game.claimedRoutes).toEqual([]);
+  expect(game.claimedRoutes.map(claim => claim.route.id)).toEqual(["spur"]);
   badShuffle = false;
   const result = game.buildRoute("ben", route.id, ["ben1", "ben2"]);
   expect(result.revealed.map(c => c.id)).toEqual(["pile1", "ana1", "ana4"]);

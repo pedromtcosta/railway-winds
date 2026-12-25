@@ -11,8 +11,11 @@ const otherEngine: TrainCard = { id: "l2", type: "locomotive" };
 /** Start Ana's turn with the specified face-up row and the draw pile in the supplied order. */
 function startGame(row: TrainCard[], pile: TrainCard[]) {
   const openingHands = createEuropeTrainCards().slice(0, 8);
+  const map = new GameMap([1, 3].map(length => ({
+    id: String(length), length, endpoints: [{ name: "East" }, { name: "West" }], type: "grey", color: "grey",
+  })), { visibleTrainCardCount: row.length });
   const game = createGame(["ana", "pedro"], {
-    map: new GameMap([], { visibleTrainCardCount: row.length }),
+    map,
     trainCards: [...openingHands, ...row, ...pile],
     randomIndex: upper => upper - 1,
   });
@@ -51,7 +54,7 @@ test("a blind locomotive costs one pick and only a colored card can be purchased
   const hand = game.hand("ana");
   const deck = game.trainDeck;
   expect(() => game.purchaseTrainCard("ana", engine.id)).toThrow(/locomotive/);
-  expect(() => game.payTrainCards("ana", [otherEngine.id])).toThrow();
+  expect(() => game.buildRoute("ana", "1", [otherEngine.id])).toThrow();
   expect(() => game.drawTrainCard("pedro")).toThrow();
   expect(game.hand("ana")).toEqual(hand);
   expect(game.trainDeck).toEqual(deck);
@@ -102,7 +105,7 @@ test("an empty deck still allows two visible colors and the row refills when car
   expect(game.visibleTrainCards).toEqual([engine]);
   // Pedro's payment fills the two empty slots and leaves the third paid card on top of the deck.
   const paid = game.hand("pedro").trainCards.slice(0, 3);
-  game.payTrainCards("pedro", paid.map(card => card.id));
+  game.buildRoute("pedro", "3", paid.map(card => card.id));
   expect(game.visibleTrainCards).toEqual([engine, paid[0], paid[1]]);
   expect(game.trainDeck.drawCount).toBe(1);
   expect(game.drawTrainCard("ana")).toBe(paid[2]);
@@ -110,9 +113,9 @@ test("an empty deck still allows two visible colors and the row refills when car
 
 test("a purchase refills from discards when the draw pile is empty", () => {
   const game = startGame([red, blue], []);
-  // Ana pays into a full row. Once Pedro opens a slot, the only discard fills it and can be taken again.
+  // Ana claims a one-space track with the row full. When Pedro opens a slot, her payment fills it.
   const [paid] = game.hand("ana").trainCards;
-  game.payTrainCards("ana", [paid.id]);
+  game.buildRoute("ana", "1", [paid.id]);
   expect(game.trainDeck.discardCount).toBe(1);
   game.purchaseTrainCard("pedro", red.id);
   expect(game.visibleTrainCards).toEqual([paid, blue]);

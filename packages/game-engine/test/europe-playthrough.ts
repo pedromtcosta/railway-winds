@@ -26,7 +26,8 @@ export function checkSupplies(game: Game): void {
   expect(new Set(ids(tickets)).size).toBe(tickets.length);
   expect(trains.length + game.trainDeck.drawCount + game.trainDeck.discardCount).toBe(110);
   expect(tickets.length + game.objectiveDeck.drawCount + game.objectiveDeck.discardCount).toBe(46);
-  expect(game.visibleTrainCards.length).toBeLessThanOrEqual(7);
+  expect(game.visibleTrainCards.length).toBeLessThanOrEqual(5);
+  expect(game.visibleTrainCards.filter(card => card.type === "locomotive").length).toBeLessThan(3);
 }
 
 /** Read the ticket connection directly from the final tracks, following city names in either direction. */
@@ -102,9 +103,14 @@ export function checkFinalScores(game: Game, choices: ReadonlyMap<string, readon
     expect(scores[index]).toEqual({
       playerId: player, objectives: tickets, objectivePoints, routePoints, stationChoices: loans,
       longestRouteLength: lengths[index], longestRoutePoints: bonus,
-      unusedStations: unused, unusedStationPoints: unused * 4, total: routePoints + objectivePoints + bonus + unused * 4,
+      unusedStations: unused, unusedStationPoints: unused * 4, total: routePoints + objectivePoints + unused * 4 + bonus,
     });
   }
+  const high = Math.max(...scores.map(score => score.total));
+  const tiedScores = scores.filter(score => score.total === high);
+  const ticketCounts = tiedScores.map(score => score.objectives.filter(ticket => ticket.completed).length);
+  const finalists = tiedScores.filter((_, index) => ticketCounts[index] === Math.max(...ticketCounts)).map(score => score.playerId);
+  expect(game.result).toEqual({ status: finalists.length === 1 ? "winner" : "draw", playerIds: finalists });
   expect(() => game.drawTrainCard(game.playerIds[0])).toThrow();
 }
 
@@ -143,6 +149,10 @@ function takeTrains(game: Game, player: string, turn: number): void {
 
 /** Play one seat's planned action, preferring tracks it can actually pay for. */
 function playTurn(game: Game, player: string, turn: number): void {
+  if (game.canPass(player)) {
+    game.passTurn(player);
+    return;
+  }
   const hand = game.hand(player).trainCards;
   const claims = game.claimedRoutes;
   if (turn % 17 === 6 && game.objectiveDeck.drawCount) {

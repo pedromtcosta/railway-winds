@@ -42,11 +42,12 @@ function arrangedGame(players: readonly string[], prefix: readonly string[]): Ga
 /** Alternate blind draws until exactly one hidden card remains in a two-player game. */
 function stockpiledGame(game = createGame(["Ana", "Ben"], { randomIndex: upper => upper - 1 })): Game {
   for (const player of game.playerIds) game.keepObjectives(player, ids(game.hand(player).objectives.slice(0, 2)));
-  for (let turn = 0; turn < 47; turn++) {
+  for (let turn = 0; turn < 48; turn++) {
     const player = turn % 2 === 0 ? "Ana" : "Ben";
     game.drawTrainCard(player);
     game.drawTrainCard(player);
   }
+  game.keepObjectives("Ana", [game.drawObjectives("Ana")[0].id]);
   expect(game.currentPlayerId).toBe("Ben");
   expect(game.trainDeck).toMatchObject({ drawCount: 1, discardCount: 0 });
   checkSupplies(game);
@@ -58,13 +59,14 @@ function openSeededGame(count: number, seed: number): Game {
   const game = createGame(seats.slice(0, count), { randomIndex: seededShuffle(seed) });
   expect(game.map).toBe(europeMap);
   expect(game.phase).toBe("opening");
-  expect(game.visibleTrainCards).toHaveLength(7);
-  expect(game.trainDeck.drawCount).toBe(110 - 4 * count - 7);
+  expect(game.visibleTrainCards).toHaveLength(5);
+  expect(game.trainDeck.drawCount).toBe(110 - 4 * count - 5);
   expect(game.objectiveDeck.drawCount).toBe(46 - 4 * count);
   for (const [i, player] of game.playerIds.entries()) {
     const opening = game.hand(player);
     expect(opening.trainCards).toHaveLength(4);
     expect(opening.objectives).toHaveLength(4);
+    expect(opening.objectives.filter(ticket => [20, 21].includes(ticket.points))).toHaveLength(1);
     expect(game.trainsRemaining(player)).toBe(45);
     if (i > 0) game.replaceObjectives(player, ids(opening.objectives.slice(0, i)));
     game.keepObjectives(player, ids(game.hand(player).objectives.slice(0, 2 + i % 3)));
@@ -98,7 +100,7 @@ function londonFinalRound(piecesLeft: 0 | 1 | 2 = 1): Game {
   const extra = fromHand(game, "Ben", "yellow", 5)[4];
   expect(game.resolveUnderground("Ben", [extra.id]).status).toBe("built");
 
-  // Ben's northern track is separate from a southern trail containing a cycle. Ana spends ordinary cards between builds.
+  // Ben's northern track is separate from a southern trail containing a cycle. Ana builds sidetracks and draws new objectives between Ben's claims.
   const itinerary: readonly [string, TrainCardColor, number?][] = [
     ["edinburgh--london", "black"], ["dieppe--paris", "pink"], ["marseille--paris", "green"],
     ["brindisi--rome", "white"], ["athens--brindisi", "red", 1], ["athens--smyrna", "orange", 1],
@@ -108,9 +110,12 @@ function londonFinalRound(piecesLeft: 0 | 1 | 2 = 1): Game {
   // From three pieces left, the last claim can use one, two, or all three to start the final round.
   const finish: [string, TrainCardColor, number?] = piecesLeft === 2 ? ["amsterdam--brussels", "black", 1]
     : piecesLeft === 1 ? ["danzig--warsaw", "blue"] : ["copenhagen--esen", "blue", 1];
-  for (const [id, suit, wild] of [...itinerary, finish]) {
-    const card = game.hand("Ana").trainCards.find(card => card.type === "colored")!;
-    game.payTrainCards("Ana", [card.id]);
+  const sidetracks: [string, TrainCardColor][] = [
+    ["brussels--paris", "yellow"], ["cadiz--lisbon", "blue"], ["berlin--esen", "blue"], ["kiev--smolensk", "red"],
+  ];
+  for (const [turn, [id, suit, wild]] of [...itinerary, finish].entries()) {
+    if (turn < sidetracks.length) claim(game, "Ana", ...sidetracks[turn]);
+    else game.keepObjectives("Ana", [game.drawObjectives("Ana")[0].id]);
     expect(game.phase).toBe("turns");
     expect(claim(game, "Ben", id, suit, wild).status).toBe("built");
   }
@@ -141,10 +146,10 @@ test.each(["borrow", "decline"])("Ben can %s a ferry built on Ana's final turn t
   // Borrowing flips a 21-point ticket, a 42-point swing. Ben owns the same 40-space trail either way.
   const [ana, ben] = game.scores!;
   expect(ben.objectives[0].objective.endpoints.map(city => city.name)).toEqual(["Edinburgh", "Athens"]);
-  expect(ben.objectives.map(ticket => ticket.points)).toEqual([borrow ? 21 : -21, -20]);
+  expect(ben.objectives.map(ticket => ticket.points)).toEqual([borrow ? 21 : -21, -5]);
   expect(ben).toMatchObject({ routePoints: 72, longestRouteLength: 40, longestRoutePoints: 20,
-    unusedStationPoints: 8, total: borrow ? 101 : 59 });
-  expect(ana).toMatchObject({ routePoints: 9, longestRouteLength: 6, unusedStationPoints: 12, total: -21 });
+    unusedStationPoints: 8, total: borrow ? 116 : 74 });
+  expect(ana).toMatchObject({ routePoints: 19, longestRouteLength: 6, unusedStationPoints: 12, total: -97 });
 });
 
 test("five players trade opening tickets, exhaust all fresh objectives, and still finish the game", () => {
@@ -188,8 +193,8 @@ test("five players trade opening tickets, exhaust all fresh objectives, and stil
 });
 
 test.each([
-  { count: 3, seed: 1, length: 18, leaders: ["Ben", "Cy"] },
-  { count: 4, seed: 18, length: 12, leaders: ["Ana", "Ben", "Dee"] },
+  { count: 3, seed: 6, length: 13, leaders: ["Ben", "Cy"] },
+  { count: 4, seed: 14, length: 11, leaders: ["Ben", "Cy", "Dee"] },
 ])("$count-player finish splits the longest-route bonus among $leaders", ({ count, seed, length, leaders }) => {
   // These deals produce equal trails on different networks. The three-way share keeps the fractional points.
   const game = openSeededGame(count, seed);
@@ -208,7 +213,7 @@ test.each([
 
 test("one player uses all three stations while both rivals collect the full unused-station bonus", () => {
   // Ana borrows a track at each station. Ben and Cy each finish with all three pieces still in their supply.
-  const game = openSeededGame(3, 3);
+  const game = openSeededGame(3, 1);
   playToCompletion(game);
   expect(game.scores!.map(score => [score.stationChoices.length, score.unusedStationPoints])).toEqual([[3, 0], [0, 12], [0, 12]]);
 });
@@ -217,7 +222,7 @@ test("three players contest parallel tracks, take a replacement, and continue af
   const game = arrangedGame(seats.slice(0, 3), [
     "red-1", "white-1", "orange-1", "white-2", "yellow-1", "black-1",
     "black-2", "green-1", "red-2", "red-3", "pink-1", "yellow-2",
-    "blue-1", "locomotive-1", "locomotive-2", "green-2", "white-3", "orange-2", "red-4",
+    "blue-1", "locomotive-1", "locomotive-2", "green-2", "white-3",
     "green-3", "black-3", "blue-2", "locomotive-3", "yellow-3",
   ]);
   for (const player of game.playerIds) game.keepObjectives(player, ids(game.hand(player).objectives));
@@ -252,7 +257,7 @@ test("three players contest parallel tracks, take a replacement, and continue af
 test("an unaffordable tunnel, a declined surcharge, and a paid third attempt lead to one owned track", () => {
   const game = arrangedGame(["Ana", "Ben"], [
     "red-1", "blue-1", "red-2", "green-1", "red-3", "green-2", "red-4", "green-3",
-    "orange-1", "orange-2", "orange-3", "orange-4", "pink-1", "white-1", "yellow-1",
+    "orange-1", "orange-2", "orange-3", "orange-4", "pink-1",
     "red-5", "locomotive-1", "blue-5", "red-6", "blue-4", "white-3", "locomotive-2", "pink-2", "pink-3",
   ]);
   for (const player of game.playerIds) game.keepObjectives(player, ids(game.hand(player).objectives.slice(0, 2)));
@@ -261,20 +266,20 @@ test("an unaffordable tunnel, a declined surcharge, and a paid third attempt lea
   // Two matching reveals exceed Ana's spare red. On the second attempt she can afford one extra but declines it.
   const first = claim(game, "Ana", route, "red");
   expect([first.status, first.extraCost]).toEqual(["unaffordable", 2]);
-  game.payTrainCards("Ben", ["green-1"]);
+  game.keepObjectives("Ben", [game.drawObjectives("Ben")[0].id]);
   const second = claim(game, "Ana", route, "red");
   expect([second.status, second.extraCost]).toEqual(["payment-required", 1]);
   expect(game.resolveUnderground("Ana", null).status).toBe("declined");
   expect(game.hand("Ana")).toEqual(original);
   expect(game.trainsRemaining("Ana")).toBe(45);
   expect(game.claimedRoutes).toBeEmpty();
-  game.payTrainCards("Ben", ["green-2"]);
+  game.keepObjectives("Ben", [game.drawObjectives("Ben")[0].id]);
   // The third reveal has one locomotive. Paying her fourth red buys the track for three train pieces.
   const third = claim(game, "Ana", route, "red");
   expect(ids(third.revealed)).toEqual(["locomotive-2", "pink-2", "pink-3"]);
   expect(game.resolveUnderground("Ana", ["red-4"]).status).toBe("built");
   expect(game.trainsRemaining("Ana")).toBe(42);
-  expect(game.trainDeck.discardCount).toBe(15);
+  expect(game.trainDeck.discardCount).toBe(13);
   playToCompletion(game);
   expect(game.claimedRoutes.filter(claim => claim.route.id === route)).toEqual([{ playerId: "Ana", route: track(route) }]);
 });
@@ -295,24 +300,15 @@ test("the eight-space tunnel charges for a short reveal and earns its full conne
   expect(ben.routePoints).toBeGreaterThanOrEqual(21);
 });
 
-test("an empty draw pile and seven face-up locomotives still allow the game to finish", () => {
-  const game = stockpiledGame(arrangedGame(["Ana", "Ben"], [
+test("an opening row of locomotives is returned to the deck before the first turn", () => {
+  const game = arrangedGame(["Ana", "Ben"], [
     ...Array.from({ length: 8 }, (_, i) => `black-${i + 1}`),
-    ...Array.from({ length: 7 }, (_, i) => `locomotive-${i + 1}`),
-  ]));
-  // Ben takes the last hidden card. No legal second pick remains, so Ana gets the first face-up locomotive.
-  expect(game.visibleTrainCards.every(card => card.type === "locomotive")).toBe(true);
-  game.drawTrainCard("Ben");
-  expect(game.currentPlayerId).toBe("Ana");
-  expect(() => game.drawTrainCard("Ana")).toThrow(/empty/);
-  game.purchaseTrainCard("Ana", "locomotive-1");
-  expect(game.visibleTrainCards).toHaveLength(6);
-  // Ben's two-card payment refills the vacant slot and leaves the second paid card available for Ana to draw.
-  const paid = fromHand(game, "Ben", "black", 2);
-  game.payTrainCards("Ben", ids(paid));
-  expect(game.visibleTrainCards.at(-1)).toBe(paid[0]);
-  expect(game.drawTrainCard("Ana")).toBe(paid[1]);
-  expect(game.purchaseTrainCard("Ana", paid[0].id)).toBe(paid[0]);
+    ...Array.from({ length: 5 }, (_, i) => `locomotive-${i + 1}`),
+  ]);
+  // The reset combines the entire row with the draw pile and deals five replacements.
+  expect(game.visibleTrainCards.filter(card => card.type === "locomotive").length).toBeLessThan(3);
+  expect(game.trainDeck.shuffleHashes).toHaveLength(2);
+  for (const player of game.playerIds) game.keepObjectives(player, ids(game.hand(player).objectives));
   playToCompletion(game);
 });
 
@@ -360,28 +356,34 @@ test("a one-seat Europe game gives its only player the triggering turn and the l
 });
 
 test.each([
-  { brussels: false, munich: false }, { brussels: true, munich: false },
-  { brussels: false, munich: true }, { brussels: true, munich: true },
-])("Ben's two station choices on one ticket, Brussels = $brussels and Munich = $munich", ({ brussels, munich }) => {
-  // Replay the same four-seat game. Ben needs both opposing links to complete Madrid–Dieppe.
-  const game = openSeededGame(4, 1);
-  playToCompletion(game, (player, choice) => player !== "Ben" ||
-    (choice.cityName === "Brussels" && brussels) || (choice.cityName === "Munich" && munich));
-  const ben = game.scores!.find(score => score.playerId === "Ben")!;
-  const ticket = ben.objectives.find(({ objective }) => objective.endpoints.map(city => city.name).join("/") === "Madrid/Dieppe");
-  expect(ticket?.points).toBe(brussels && munich ? 8 : -8);
-  expect(ben.stationChoices.map(choice => choice.cityName)).toEqual([
-    ...(brussels ? ["Brussels"] : []), ...(munich ? ["Munich"] : []),
+  { danzig: false, frankfurt: false }, { danzig: true, frankfurt: false },
+  { danzig: false, frankfurt: true }, { danzig: true, frankfurt: true },
+])("Ana's two station choices on one ticket, Danzig = $danzig and Frankfurt = $frankfurt", ({ danzig, frankfurt }) => {
+  // Replay the same four-seat game. Ana needs both opposing links to complete Brest–Petrograd.
+  const game = openSeededGame(4, 122);
+  playToCompletion(game, (player, choice) => player !== "Ana" ||
+    (choice.cityName === "Danzig" && danzig) || (choice.cityName === "Frankfurt" && frankfurt));
+  const ana = game.scores!.find(score => score.playerId === "Ana")!;
+  const ticket = ana.objectives.find(({ objective }) => objective.endpoints.map(city => city.name).join("/") === "Brest/Petrograd");
+  expect(ticket?.points).toBe(danzig && frankfurt ? 20 : -20);
+  expect(ana.stationChoices.map(choice => choice.cityName)).toEqual([
+    ...(danzig ? ["Danzig"] : []), ...(frankfurt ? ["Frankfurt"] : []),
   ]);
-  expect(ben.unusedStationPoints).toBe(4);
+  expect(ana.unusedStationPoints).toBe(4);
 });
 
-test("two players finish on equal total points through different scoring decisions", () => {
-  // Ben earns the whole longest-route award. Dee matches his total with more connection points and no share of that bonus.
-  const game = openSeededGame(4, 31);
+test.each([
+  { seed: 120, points: 25, leaders: ["Ben", "Dee"], completed: [0, 0], winners: ["Ben", "Dee"], status: "draw" },
+  { seed: 401, points: 21, leaders: ["Ana", "Cy"], completed: [1, 0], winners: ["Ana"], status: "winner" },
+])("equal totals of $points resolve to a $status after counting completed objectives", scenario => {
+  // Both leaders reach the same score. A remaining ticket-count tie is a draw even if only one earned the trail bonus.
+  const game = openSeededGame(4, scenario.seed);
+  expect(game.result).toBeUndefined();
   playToCompletion(game);
   const high = Math.max(...game.scores!.map(score => score.total));
-  expect(high).toBe(25);
-  expect(game.scores!.filter(score => score.total === high).map(score =>
-    [score.playerId, score.routePoints, score.longestRoutePoints])).toEqual([["Ben", 51, 20], ["Dee", 60, 0]]);
+  const leaders = game.scores!.filter(score => score.total === high);
+  expect(high).toBe(scenario.points);
+  expect(leaders.map(score => score.playerId)).toEqual([...scenario.leaders]);
+  expect(leaders.map(score => score.objectives.filter(ticket => ticket.completed).length)).toEqual([...scenario.completed]);
+  expect(game.result).toEqual({ status: scenario.status, playerIds: [...scenario.winners] });
 });

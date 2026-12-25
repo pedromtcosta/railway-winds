@@ -113,6 +113,10 @@ function endgameRules(overrides?: Partial<EndgameRules>): EndgameRules {
 interface GameMapOptions {
   /** Target size of the face-up train card row. Defaults to zero. */
   readonly visibleTrainCardCount?: number;
+  /** Number of visible locomotives that triggers a market reshuffle. Defaults to three for rows of at least three. */
+  readonly locomotiveResetCount?: number;
+  /** Point values identifying long objectives. A configured map deals one per player. */
+  readonly longObjectivePoints?: readonly number[];
   /** Station payment schedule and restrictions. Omit to disable station building. */
   readonly stationRules?: StationRules;
   /** Override individual endgame settings. Supplying routePoints replaces the entire length table. */
@@ -125,16 +129,29 @@ export class GameMap {
   readonly routes: readonly Route[];
   /** Number of visible train cards to offer when the supply permits. */
   readonly visibleTrainCardCount: number;
+  /** Number of visible locomotives that triggers a market reshuffle. Defaults to three for rows of at least three. */
+  readonly locomotiveResetCount?: number;
+  /** Point values identifying long objectives. A configured map deals one per player. */
+  readonly longObjectivePoints: readonly number[];
   /** Station construction rules, if this board supports stations. */
   readonly stationRules?: StationRules;
   /** Validated train inventory and scoring rules for this map. */
   readonly endgame: EndgameRules;
 
   /** Copy the routes and board settings after checking connectivity, route costs, and configuration bounds. */
-  constructor(routes: readonly Route[], { visibleTrainCardCount = 0, stationRules, endgame }: GameMapOptions = {}) {
+  constructor(routes: readonly Route[], {
+    visibleTrainCardCount = 0, locomotiveResetCount = visibleTrainCardCount >= 3 ? 3 : undefined,
+    longObjectivePoints = [], stationRules, endgame,
+  }: GameMapOptions = {}) {
     if (!Number.isSafeInteger(visibleTrainCardCount) || visibleTrainCardCount < 0) {
       throw new RangeError("Visible train card count must be a non-negative integer.");
     }
+    if (locomotiveResetCount !== undefined && (!Number.isSafeInteger(locomotiveResetCount) ||
+        locomotiveResetCount < 1 || locomotiveResetCount > visibleTrainCardCount)) {
+      throw new RangeError("The locomotive reset count must fit the visible row.");
+    }
+    this.locomotiveResetCount = locomotiveResetCount;
+    this.longObjectivePoints = Object.freeze([...longObjectivePoints]);
     validateRoutes(routes);
     this.routes = [...routes];
     this.visibleTrainCardCount = visibleTrainCardCount;

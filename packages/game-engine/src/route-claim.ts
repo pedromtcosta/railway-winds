@@ -30,16 +30,16 @@ export interface RouteBuildResult extends RouteBuildDetails {
   readonly status: "built" | "payment-required" | "unaffordable" | "declined";
 }
 
-/** Reject an occupied track or a second track for the same player between the same cities in either direction. */
-export function checkRouteAvailable(route: Route, playerId: string, claims: readonly RouteClaim[]): void {
-  if (claims.some(claim => claim.route.id === route.id)) throw new Error("This route is already claimed.");
+/** Describe the reason for rejecting an occupied track or a second track for the same player between the same cities in either direction. */
+export function routeUnavailable(route: Route, playerId: string, claims: readonly RouteClaim[]): string | undefined {
+  if (claims.some(claim => claim.route.id === route.id)) return "This route is already claimed.";
   const [from, to] = route.endpoints;
   const ownsParallel = claims.some(claim => {
     if (claim.playerId !== playerId) return false;
     const [a, b] = claim.route.endpoints;
     return (a.name === from.name && b.name === to.name) || (a.name === to.name && b.name === from.name);
   });
-  if (ownsParallel) throw new Error("You already own a parallel route between these cities.");
+  if (ownsParallel) return "You already own a parallel route between these cities.";
 }
 
 /** Test whether a card matches the payment color. A locomotive matches every claim, including locomotive-only claims. */

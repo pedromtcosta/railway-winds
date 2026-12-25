@@ -2,11 +2,11 @@ import { Deck, type Card, type RandomIndex } from "./deck";
 import type { City, GameMap, RouteId } from "./game-map";
 import { europeMap, europeObjectives } from "./maps/europe";
 import {
-  checkBasePayment, checkRouteAvailable, matchesClaim,
+  checkBasePayment, routeUnavailable, matchesClaim,
   type RouteBuildDetails, type RouteBuildResult, type RouteClaim,
 } from "./route-claim";
 import { createEuropeTrainCards, type TrainCard } from "./train-cards";
-import { scoreGame, type PlayerScore, type StationChoice } from "./scoring";
+import { determineResult, scoreGame, type GameResult, type PlayerScore, type StationChoice } from "./scoring";
 
 /** A ticket describing a connection between two cities and its point value. */
 export type Objective = {
@@ -57,6 +57,14 @@ export interface GameOptions {
   readonly randomIndex?: RandomIndex;
 }
 
+/** One committed shuffle in the order in which it occurred in the game. */
+export interface ShuffleRecord {
+  /** Supply that was shuffled. */
+  readonly deck: "train" | "objective";
+  /** SHA-256 digest of its full resulting draw order. */
+  readonly hash: string;
+}
+
 /** Cards and outstanding objective choices for one player. */
 interface PlayerHand {
   /** Train cards this player currently holds, including any proposed underground payment. */
@@ -88,6 +96,10 @@ export class Game implements GameState {
   readonly playerIds: readonly string[];
   /** Board supplying the track layout, station rules, train inventory, and scoring schedule. */
   readonly map: GameMap;
+  /** Chronological history across both decks. */
+  readonly #shuffles: ShuffleRecord[] = [];
+  /** Consecutive forced passes since the last action changed the board or hands. */
+  #passes = 0;
   /** Mutable hands keyed by the seated players' IDs. */
   readonly #hands = new Map<string, PlayerHand>();
   /** Train supply shared by blind draws, visible refills, and underground reveals. */
@@ -117,9 +129,10 @@ export class Game implements GameState {
    * Shuffle both supplies, deal four cards from each to every player in round-robin order, then fill the visible row.
    * @param playerIds - Unique player IDs in turn order. The first seat opens play.
    * @param options - Optional board, card supplies, and source of shuffle indices.
-   * @throws If player IDs repeat or either supply is too small for the opening deal.
+   * @throws If the table is empty, seats repeat, or the supplies cannot satisfy the configured deal.
    */
   constructor(playerIds: readonly string[], options: GameOptions = {}) {
+    if (playerIds.length === 0) throw new Error("Seat at least one player before starting a game.");
     if (new Set(playerIds).size !== playerIds.length) throw new Error("Player IDs must be unique.");
     const objectives = options.objectives ?? europeObjectives;
     const trains = options.trainCards ?? createEuropeTrainCards();
@@ -131,19 +144,46 @@ export class Game implements GameState {
     this.playerIds = Object.freeze([...playerIds]);
     this.map = options.map ?? europeMap;
     const { randomIndex } = options;
-    this.#trains = new Deck(trains, { randomIndex });
-    this.#objectives = new Deck(makeObjectiveCards(objectives), { randomIndex, recycleDiscards: false });
+    const longPoints = this.map.longObjectivePoints;
+    const longCount = objectives.filter(card => longPoints.includes(card.points)).length;
+    if (longPoints.length && (longCount < playerIds.length || objectives.length - longCount < 3 * playerIds.length)) {
+      throw new Error("Each player needs one long and three regular opening objectives on this map.");
+    }
+    this.#trains = new Deck(trains, {
+      randomIndex,
+      onShuffle: hash => this.#shuffles.push(Object.freeze({ deck: "train", hash })),
+    });
+    this.#objectives = new Deck(makeObjectiveCards(objectives), {
+      randomIndex, recycleDiscards: false,
+      onShuffle: hash => this.#shuffles.push(Object.freeze({ deck: "objective", hash })),
+    });
     for (const id of playerIds) {
       this.#hands.set(id, { trainCards: [], objectives: [], offeredObjectives: [], opening: "dealt" });
     }
     for (let round = 0; round < startingHandSize; round++) {
       for (const hand of this.#hands.values()) {
         hand.trainCards.push(...this.#trains.draw(1));
-        hand.objectives.push(...this.#objectives.draw(1));
+        if (longPoints.length) {
+          const dealLong = round === 0;
+          hand.objectives.push(this.#objectives.drawMatching(card => longPoints.includes(card.points) === dealLong));
+        } else {
+          hand.objectives.push(...this.#objectives.draw(1));
+        }
       }
     }
-    this.#visibleTrainCards.push(...this.#trains.draw(this.map.visibleTrainCardCount));
+    this.#refillMarket([]);
   }
+
+  /** Initial shuffles and all committed reshuffles, oldest first. */
+  get shuffleHistory(): readonly ShuffleRecord[] { return [...this.#shuffles]; }
+
+  /** Seat whose opening selection is due next. The same order is used for regular turns. */
+  get openingPlayerId(): string | undefined {
+    return this.playerIds.find(id => this.#hands.get(id)!.opening !== "ready");
+  }
+
+  /** Final winner or draw, available together with the confirmed scores. */
+  get result(): GameResult | undefined { return this.#scores && determineResult(this.#scores); }
 
   /** Train pile counts and the hash from the most recent shuffle. */
   get trainDeck() { return this.#trains.state; }
@@ -272,6 +312,7 @@ export class Game implements GameState {
   replaceObjectives(playerId: string, ids: readonly string[]): void {
     const hand = this.#hand(playerId);
     if (hand.opening !== "dealt") throw new Error("The opening exchange is already complete.");
+    if (this.openingPlayerId !== playerId) throw new Error("Wait for your opening selection in seating order.");
     const returned = selectCards(hand.objectives, ids);
     if (returned.length > this.objectiveDeck.drawCount) throw new Error("Too few fresh objectives.");
     const replacements = this.#objectives.draw(returned.length);
@@ -287,6 +328,7 @@ export class Game implements GameState {
   keepObjectives(playerId: string, ids: readonly string[]): void {
     const hand = this.#hand(playerId);
     const opening = hand.opening !== "ready";
+    if (opening && this.openingPlayerId !== playerId) throw new Error("Wait for your opening selection in seating order.");
     const offer = opening ? hand.objectives : hand.offeredObjectives;
     if (!opening && offer.length === 0) throw new Error("There are no objectives to choose from.");
     const kept = selectCards(offer, ids);
@@ -330,13 +372,15 @@ export class Game implements GameState {
   }
 
   /** Advance after a complete action. The trigger turn is followed by one full turn per seat. */
-  #nextTurn(): void {
+  #nextTurn(forcedPass = false): void {
+    this.#passes = forcedPass ? this.#passes + 1 : 0;
     this.#underground = undefined;
     if (this.#finalTurnsRemaining !== undefined) {
       this.#finalTurnsRemaining--;
     } else if (this.trainsRemaining(this.playerIds[this.#turn]) <= this.map.endgame.finalRoundThreshold) {
       this.#finalTurnsRemaining = this.playerIds.length;
     }
+    if (this.#passes === this.playerIds.length && this.#finalTurnsRemaining === undefined) this.#finalTurnsRemaining = 0;
     if (this.#finalTurnsRemaining === 0) {
       for (const id of this.playerIds) {
         if (this.stationRouteOptions(id).length === 0) this.#stationChoices.set(id, Object.freeze([]));
@@ -379,25 +423,78 @@ export class Game implements GameState {
     const card = this.#visibleTrainCards[slot];
     const cost = card.type === "locomotive" ? trainCardPicksPerTurn : 1;
     if (cost > this.#picksRemaining) throw new Error("A visible locomotive must be your first pick.");
-    this.#visibleTrainCards.splice(slot, 1, ...this.#trains.draw(1));
+    this.#refillMarket([], slot);
     return this.#takeCard(hand, card, cost);
   }
 
-  /** Spend the entire turn discarding the selected train cards from the player's hand. */
-  payTrainCards(playerId: string, ids: readonly string[]): void {
-    const hand = this.#startOfTurnHand(playerId);
-    if (ids.length === 0) throw new Error("Select at least one train card to pay.");
-    const paid = selectCards(hand.trainCards, ids);
-    this.#spendTrainCards(hand, paid);
-    this.#nextTurn();
+  /** A forced pass is available only on a fresh turn with no legal draw, station, or route. */
+  canPass(playerId: string): boolean {
+    if (this.currentPlayerId !== playerId || this.#picksRemaining !== trainCardPicksPerTurn ||
+        this.#availableInDeck || this.#visibleTrainCards.length || this.objectiveDeck.drawCount) return false;
+    const cards = this.#hand(playerId).trainCards;
+    const wild = cards.filter(card => card.type === "locomotive").length;
+    const colors = new Map<string, number>();
+    for (const card of cards) {
+      if (card.type === "colored") colors.set(card.color, (colors.get(card.color) ?? 0) + 1);
+    }
+    const largest = Math.max(0, ...colors.values());
+    const pieces = this.trainsRemaining(playerId);
+    const canBuild = this.map.routes.some(route => route.length <= pieces &&
+      route.length <= wild + (route.color === "grey" ? largest : colors.get(route.color) ?? 0) &&
+      (route.type !== "ferry" || wild >= route.requiredLocomotives) &&
+      !routeUnavailable(route, playerId, this.#claimedRoutes));
+    if (canBuild) return false;
+    const rules = this.map.stationRules;
+    const cost = rules?.costs[this.#stations.filter(station => station.playerId === playerId).length];
+    if (!rules || cost === undefined) return true;
+    const available = (rules.requireSameColor ? largest : cards.length - wild) + (rules.allowLocomotives ? wild : 0);
+    const occupied = new Set(this.#stations.map(station => station.city.name));
+    return available < cost || !this.map.routes.some(route => route.endpoints.some(city => !occupied.has(city.name)));
   }
 
-  /** Discard the payment and refill any empty visible slots before removing the paid cards from the hand. */
+  /** Pass an otherwise unplayable turn. A full table of blocked seats proceeds to scoring. */
+  passTurn(playerId: string): void {
+    if (!this.canPass(playerId)) throw new Error("A forced pass requires an active turn with no legal move.");
+    this.#nextTurn(true);
+  }
+
+  /** Refill the purchased slot immediately and commit any reshuffles together with the payment. */
+  #refillMarket(payment: readonly TrainCard[], purchasedSlot?: number): void {
+    const size = this.map.visibleTrainCardCount;
+    const row = this.#trains.transaction(() => {
+      const next = [...this.#visibleTrainCards];
+      const slot = purchasedSlot ?? next.length;
+      if (purchasedSlot !== undefined) next.splice(slot, 1);
+      const refill = this.#trains.discardAndDraw(payment, size - next.length);
+      next.splice(slot, 0, ...refill);
+      return refill.length ? this.#resetMarketIfNeeded(next) : next;
+    });
+    this.#visibleTrainCards.splice(0, this.#visibleTrainCards.length, ...row);
+  }
+
+  /** Return a locomotive-heavy row to the deck and deal a legal replacement with the available supply. */
+  #resetMarketIfNeeded(row: TrainCard[]): TrainCard[] {
+    const threshold = this.map.locomotiveResetCount;
+    const size = this.map.visibleTrainCardCount;
+    /** Count locomotives separately from colored train cards when deciding which cards can be shown. */
+    const matches = (card: TrainCard) => card.type === "locomotive";
+    if (threshold === undefined || row.filter(matches).length < threshold) return row;
+    this.#trains.reshuffleDrawn(row);
+    if (this.#trains.state.drawCount < size ||
+        this.#trains.countInDrawPile(card => !matches(card)) < size - threshold + 1) {
+      this.#trains.recycleDiscards();
+    }
+    const replacement = this.#trains.draw(size);
+    if (replacement.filter(matches).length < threshold) return replacement;
+    // A second invalid deal must terminate even with a fixed RNG or too few colored cards.
+    const available = this.#trains.reshuffleDrawn(replacement, { size, maximum: threshold - 1, matches });
+    return this.#trains.draw(available);
+  }
+
+  /** Discard a construction payment and refill any vacant market slots before charging the hand. */
   #spendTrainCards(hand: PlayerHand, paid: readonly TrainCard[]): void {
-    const vacancies = this.map.visibleTrainCardCount - this.#visibleTrainCards.length;
-    const refill = this.#trains.discardAndDraw(paid, vacancies);
+    this.#refillMarket(paid);
     hand.trainCards = hand.trainCards.filter(card => !paid.includes(card));
-    this.#visibleTrainCards.push(...refill);
   }
 
   /**
@@ -413,27 +510,30 @@ export class Game implements GameState {
     const hand = this.#startOfTurnHand(playerId);
     const route = this.map.routes.find(route => route.id === routeId);
     if (!route) throw new Error("Choose a route on the game map.");
-    checkRouteAvailable(route, playerId, this.#claimedRoutes);
+    const unavailable = routeUnavailable(route, playerId, this.#claimedRoutes);
+    if (unavailable) throw new Error(unavailable);
     if (route.length > this.trainsRemaining(playerId)) throw new Error("Too few train pieces to build this route.");
     const baseCards = selectCards(hand.trainCards, cardIds);
     const color = checkBasePayment(route, baseCards);
 
-    const revealed = route.type === "underground" ? this.#trains.draw(3) : [];
-    if (revealed.length) this.#trains.discard(revealed);
-    const extraCost = revealed.filter(card => matchesClaim(card, color)).length;
-    const attempt = Object.freeze({
-      playerId, route, color, extraCost, baseCards: Object.freeze(baseCards), revealed: Object.freeze(revealed),
-    });
-    if (extraCost === 0) return this.#completeRoute(hand, attempt, baseCards);
+    return this.#trains.transaction(() => {
+      const revealed = route.type === "underground" ? this.#trains.draw(3) : [];
+      if (revealed.length) this.#trains.discard(revealed);
+      const extraCost = revealed.filter(card => matchesClaim(card, color)).length;
+      const attempt = Object.freeze({
+        playerId, route, color, extraCost, baseCards: Object.freeze(baseCards), revealed: Object.freeze(revealed),
+      });
+      if (extraCost === 0) return this.#completeRoute(hand, attempt, baseCards);
 
-    const available = hand.trainCards.filter(card => !baseCards.includes(card) && matchesClaim(card, color));
-    if (available.length < extraCost) {
-      this.#nextTurn();
-      return { ...attempt, status: "unaffordable" };
-    }
-    this.#underground = attempt;
-    this.#picksRemaining = 0;
-    return { ...attempt, status: "payment-required" };
+      const available = hand.trainCards.filter(card => !baseCards.includes(card) && matchesClaim(card, color));
+      if (available.length < extraCost) {
+        this.#nextTurn();
+        return { ...attempt, status: "unaffordable" };
+      }
+      this.#underground = attempt;
+      this.#picksRemaining = 0;
+      return { ...attempt, status: "payment-required" };
+    });
   }
 
   /**
