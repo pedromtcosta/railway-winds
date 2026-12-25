@@ -21,3 +21,6 @@ under `packages/`. Keep the Game Engine independent of the UI and networking.
 5. Hand off the local PR with its purpose, base, branch, measured size, checks
    and a command to view the diff. Leave the branch available for review.
    Merge or publish when the user requests it.
+6. After merging a local PR, delete its local branch from the target branch
+   with `git branch -d <pr-branch>`. When merging a stack, delete each merged
+   PR branch.
