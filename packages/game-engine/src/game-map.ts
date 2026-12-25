@@ -58,7 +58,7 @@ export class GameMap {
     if (!Number.isSafeInteger(visibleTrainCardCount) || visibleTrainCardCount < 0) {
       throw new RangeError("Visible train card count must be a non-negative integer.");
     }
-    validateConnectivity(routes);
+    validateRoutes(routes);
     this.routes = [...routes];
     this.visibleTrainCardCount = visibleTrainCardCount;
     if (stationRules) {
@@ -78,9 +78,10 @@ export class GameMap {
   }
 }
 
-function validateConnectivity(routes: readonly Route[]): void {
+function validateRoutes(routes: readonly Route[]): void {
   if (routes.length === 0) return;
 
+  const ids = new Set<RouteId>();
   const adjacency = new Map<string, Set<string>>();
 
   function neighborsOf(city: string): Set<string> {
@@ -92,7 +93,19 @@ function validateConnectivity(routes: readonly Route[]): void {
     return neighbors;
   }
 
-  for (const { endpoints: [from, to] } of routes) {
+  for (const route of routes) {
+    if (ids.has(route.id)) throw new Error("Each route on the map needs a unique ID.");
+    ids.add(route.id);
+    if (!Number.isSafeInteger(route.length) || route.length < 1) {
+      throw new Error("Route lengths must be positive integers.");
+    }
+    if (route.type === "ferry") {
+      const minimum = route.requiredLocomotives;
+      if (!Number.isSafeInteger(minimum) || minimum < 1 || minimum > route.length) {
+        throw new Error("The ferry locomotive minimum must be a whole number from one to the route length.");
+      }
+    }
+    const [from, to] = route.endpoints;
     neighborsOf(from.name).add(to.name);
     neighborsOf(to.name).add(from.name);
   }

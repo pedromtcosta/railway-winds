@@ -1,6 +1,10 @@
 import { Deck, type Card, type RandomIndex } from "./deck";
-import type { City, GameMap } from "./game-map";
+import type { City, GameMap, RouteId } from "./game-map";
 import { europeMap, europeObjectives } from "./maps/europe";
+import {
+  checkBasePayment, checkRouteAvailable, matchesClaim,
+  type RouteBuildDetails, type RouteBuildResult, type RouteClaim,
+} from "./route-claim";
 import { createEuropeTrainCards, type TrainCard } from "./train-cards";
 
 export type Objective = {
@@ -62,6 +66,8 @@ export class Game implements GameState {
   readonly #objectives: Deck<ObjectiveCard>;
   readonly #visibleTrainCards: TrainCard[] = [];
   readonly #stations: Station[] = [];
+  readonly #claimedRoutes: RouteClaim[] = [];
+  #underground?: RouteBuildDetails;
   #turn = 0;
   #picksRemaining = trainCardPicksPerTurn;
 
@@ -95,6 +101,8 @@ export class Game implements GameState {
   get objectiveDeck() { return this.#objectives.state; }
   get visibleTrainCards(): readonly TrainCard[] { return [...this.#visibleTrainCards]; }
   get stations(): readonly Station[] { return [...this.#stations]; }
+  get claimedRoutes(): readonly RouteClaim[] { return [...this.#claimedRoutes]; }
+  get pendingUnderground(): RouteBuildDetails | undefined { return this.#underground; }
 
   get trainCardPicksRemaining(): number {
     return this.currentPlayerId === undefined ? 0 : this.#picksRemaining;
@@ -159,6 +167,7 @@ export class Game implements GameState {
 
   #activeHand(playerId: string): PlayerHand {
     if (this.currentPlayerId !== playerId) throw new Error("It is not this player's turn.");
+    if (this.#underground) throw new Error("Resolve the underground payment first.");
     const hand = this.#hand(playerId);
     if (hand.offeredObjectives.length > 0) throw new Error("Choose which drawn objectives to keep first.");
     return hand;
@@ -180,6 +189,7 @@ export class Game implements GameState {
   }
 
   #nextTurn(): void {
+    this.#underground = undefined;
     this.#turn = (this.#turn + 1) % this.playerIds.length;
     this.#picksRemaining = trainCardPicksPerTurn;
   }
@@ -228,6 +238,54 @@ export class Game implements GameState {
     const refill = this.#trains.discardAndDraw(paid, vacancies);
     hand.trainCards = hand.trainCards.filter(card => !paid.includes(card));
     this.#visibleTrainCards.push(...refill);
+  }
+
+  buildRoute(playerId: string, routeId: RouteId, cardIds: readonly string[]): RouteBuildResult {
+    const hand = this.#startOfTurnHand(playerId);
+    const route = this.map.routes.find(route => route.id === routeId);
+    if (!route) throw new Error("Choose a route on the game map.");
+    checkRouteAvailable(route, playerId, this.#claimedRoutes);
+    const baseCards = selectCards(hand.trainCards, cardIds);
+    const color = checkBasePayment(route, baseCards);
+
+    const revealed = route.type === "underground" ? this.#trains.draw(3) : [];
+    if (revealed.length) this.#trains.discard(revealed);
+    const extraCost = revealed.filter(card => matchesClaim(card, color)).length;
+    const attempt = Object.freeze({
+      playerId, route, color, extraCost, baseCards: Object.freeze(baseCards), revealed: Object.freeze(revealed),
+    });
+    if (extraCost === 0) return this.#completeRoute(hand, attempt, baseCards);
+
+    const available = hand.trainCards.filter(card => !baseCards.includes(card) && matchesClaim(card, color));
+    if (available.length < extraCost) {
+      this.#nextTurn();
+      return { ...attempt, status: "unaffordable" };
+    }
+    this.#underground = attempt;
+    this.#picksRemaining = 0;
+    return { ...attempt, status: "payment-required" };
+  }
+
+  /** Pay the revealed surcharge, or pass null to decline and end the turn. */
+  resolveUnderground(playerId: string, extraCardIds: readonly string[] | null): RouteBuildResult {
+    const attempt = this.#underground;
+    if (!attempt || attempt.playerId !== playerId) throw new Error("No underground payment for this player.");
+    if (extraCardIds === null) {
+      this.#nextTurn();
+      return { ...attempt, status: "declined" };
+    }
+    if (extraCardIds.length !== attempt.extraCost) throw new Error("Pay the exact underground surcharge.");
+    const hand = this.#hand(playerId);
+    const extra = selectCards(hand.trainCards.filter(card => !attempt.baseCards.includes(card)), extraCardIds);
+    if (extra.some(card => !matchesClaim(card, attempt.color))) throw new Error("Extra cards must match the claimed color.");
+    return this.#completeRoute(hand, attempt, [...attempt.baseCards, ...extra]);
+  }
+
+  #completeRoute(hand: PlayerHand, attempt: RouteBuildDetails, paid: readonly TrainCard[]): RouteBuildResult {
+    this.#spendTrainCards(hand, paid);
+    this.#claimedRoutes.push(Object.freeze({ playerId: attempt.playerId, route: attempt.route }));
+    this.#nextTurn();
+    return { ...attempt, status: "built" };
   }
 
   buildStation(playerId: string, cityName: string, cardIds: readonly string[]): Station {
