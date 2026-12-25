@@ -29,7 +29,7 @@ export type Route = Connection & (
   | { readonly type: "grey"; readonly color: "grey" }
   | {
       readonly type: "ferry";
-      readonly color: RouteColor;
+      readonly color: "grey"
       readonly requiredLocomotives: number;
     }
   | { readonly type: "underground"; readonly color: RouteColor }
