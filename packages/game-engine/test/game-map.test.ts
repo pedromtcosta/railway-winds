@@ -31,21 +31,33 @@ test("distinct routes can form a cycle", () => {
   expect(new GameMap(routes).routes).toEqual(routes);
 });
 
-test("two routes cannot connect the same cities, even with different types and IDs", () => {
-  const ferry: Route = {
-    id: "ferry",
-    endpoints: [{ name: "A" }, { name: "B" }],
-    length: 2,
+test("parallel routes can share a length across colors, types, and endpoint orders", () => {
+  const grey = route("grey", a, b);
+  const blue: Route = {
+    ...route("blue", { name: "B" }, { name: "A" }),
     type: "ferry",
-    color: "grey",
+    color: "blue",
     requiredLocomotives: 1,
   };
-  expect(() => new GameMap([route("ab", a, b), ferry])).toThrow(/duplicate route/i);
+  const red: Route = { ...route("red", a, b), type: "underground", color: "red" };
+  const routes = [grey, route("bc", b, c), blue, red];
+  expect(new GameMap(routes).routes).toEqual(routes);
 });
 
-test("reversing the endpoints still duplicates the connection", () => {
-  const routes = [route("ab", a, b), route("bc", b, c), route("ba", b, a)];
-  expect(() => new GameMap(routes)).toThrow(/duplicate route/i);
+test("parallel routes with different colors must still have the same length", () => {
+  const longer: Route = { ...route("long", b, a), length: 2, type: "regular", color: "green" };
+  expect(() => new GameMap([route("short", a, b), longer])).toThrow(/same length/i);
+});
+
+test("a color cannot be reused on a city pair, even in reverse and across types", () => {
+  const blue: Route = { ...route("blue", a, b), type: "regular", color: "blue" };
+  const red: Route = { ...route("red", b, a), type: "regular", color: "red" };
+  const blueTunnel: Route = {
+    ...route("blue-tunnel", { name: "B" }, { name: "A" }),
+    type: "underground",
+    color: "blue",
+  };
+  expect(() => new GameMap([blue, red, blueTunnel])).toThrow(/different colors/i);
 });
 
 test("every city must be reachable from the first route", () => {
