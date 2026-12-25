@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import {
-  createEuropeTrainCards, createGame, type Card, type Game, type Objective,
+  createEuropeTrainCards, createGame, GameMap, type Card, type Game, type Objective,
 } from "@railway-winds/game-engine";
 
 test("a game keeps its starting players when the lobby list changes", () => {
@@ -21,7 +21,7 @@ function setup(trainCount = 12, objectiveCount = 16) {
     points: i + 1,
   }));
   const trains = createEuropeTrainCards().slice(-trainCount);
-  return createGame(players, { trainCards: trains, objectives, randomIndex: upper => upper - 1 });
+  return createGame(players, { map: new GameMap([]), trainCards: trains, objectives, randomIndex: upper => upper - 1 });
 }
 
 function keepAll(game: Game, playerId: string) {
@@ -37,11 +37,15 @@ test("the opening deals four train cards and four objectives per player before t
   }
   expect(new Set(dealt.flatMap(hand => ids(hand.trainCards))).size).toBe(8);
   expect(new Set(dealt.flatMap(hand => ids(hand.objectives))).size).toBe(8);
-  expect(game.trainDeck.drawCount).toBe(102);
+  expect(game.visibleTrainCards).toHaveLength(7);
+  expect(new Set([...dealt.flatMap(hand => ids(hand.trainCards)), ...ids(game.visibleTrainCards)]).size).toBe(15);
+  expect(game.trainDeck.drawCount).toBe(95);
+  expect(game.trainCardPicksRemaining).toBe(0);
   expect(game.currentPlayerId).toBeUndefined();
   expect(game.phase).toBe("opening");
   keepAll(game, "pedro");
-  expect(() => game.drawTrainCards("ana")).toThrow();
+  expect(() => game.purchaseTrainCard("ana", game.visibleTrainCards[0].id)).toThrow();
+  expect(() => game.drawTrainCard("ana")).toThrow();
   expect(() => game.payTrainCards("pedro", [dealt[1].trainCards[0].id])).toThrow();
   keepAll(game, "ana");
   expect(game.phase).toBe("turns");
@@ -126,34 +130,38 @@ test("paying and drawing rotate turns and the last card in the pile is drawn fir
 
   const beforeDraw = game.hand("pedro").trainCards;
   const top = createEuropeTrainCards().at(-1)!;
-  const drawn = game.drawTrainCards("pedro");
-  expect(drawn).toEqual([top, paid[0]]);
-  expect(game.hand("pedro").trainCards).toEqual([...beforeDraw, ...drawn]);
+  expect(game.drawTrainCard("pedro")).toEqual(top);
+  expect(game.trainDeck.discardCount).toBe(3);
+  expect(game.trainCardPicksRemaining).toBe(1);
+  expect(game.drawTrainCard("pedro")).toBe(paid[0]);
+  expect(game.hand("pedro").trainCards).toEqual([...beforeDraw, top, paid[0]]);
   expect(game.trainDeck.discardCount).toBe(0);
   expect(game.trainDeck.drawCount).toBe(2);
   expect(game.currentPlayerId).toBe("ana");
-  expect(game.drawTrainCards("ana")).toEqual(paid.slice(1));
+  expect(game.drawTrainCard("ana")).toBe(paid[1]);
+  expect(game.drawTrainCard("ana")).toBe(paid[2]);
   expect(game.currentPlayerId).toBe("pedro");
 });
 
 test("failed payments and draws leave the hand, piles and active player intact", () => {
-  const game = setup(9);
+  const game = setup(8);
   for (const id of players) keepAll(game, id);
   const hand = game.hand("ana");
   const deck = game.trainDeck;
   const own = hand.trainCards[0].id;
   const other = game.hand("pedro").trainCards[0].id;
-  expect(() => game.drawTrainCards("pedro")).toThrow();
+  expect(() => game.drawTrainCard("pedro")).toThrow(/turn/);
   expect(() => game.payTrainCards("pedro", [other])).toThrow();
   expect(() => game.payTrainCards("ana", [own, other])).toThrow();
   expect(() => game.payTrainCards("ana", [own, own])).toThrow();
   expect(() => game.payTrainCards("ana", [])).toThrow();
-  expect(() => game.drawTrainCards("ana")).toThrow();
+  expect(() => game.drawTrainCard("ana")).toThrow(/empty/);
   expect(game.hand("ana")).toEqual(hand);
   expect(game.trainDeck).toEqual(deck);
   expect(game.currentPlayerId).toBe("ana");
   game.payTrainCards("ana", [own]);
-  expect(game.drawTrainCards("pedro")).toHaveLength(2);
+  expect(game.drawTrainCard("pedro").id).toBe(own);
+  expect(game.currentPlayerId).toBe("ana");
 });
 
 test("setup rejects ambiguous player IDs and supplies too small for the opening deal", () => {

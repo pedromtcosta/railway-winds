@@ -15,6 +15,13 @@ test("an empty map is valid", () => {
   expect(new GameMap([]).routes).toEqual([]);
 });
 
+test("the visible train card count defaults to zero and must be a non-negative integer", () => {
+  expect(new GameMap([]).visibleTrainCardCount).toBe(0);
+  for (const count of [-1, 1.5, Infinity]) {
+    expect(() => new GameMap([], { visibleTrainCardCount: count })).toThrow(RangeError);
+  }
+});
+
 test("a single route preserves its city references", () => {
   const map = new GameMap([route("ab", a, b)]);
   expect(map.routes[0].endpoints[0]).toBe(a);

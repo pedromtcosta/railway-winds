@@ -37,12 +37,21 @@ export type Route = Connection & (
 
 export type RouteType = Route["type"];
 
+interface GameMapOptions {
+  readonly visibleTrainCardCount?: number;
+}
+
 export class GameMap {
   readonly routes: readonly Route[];
+  readonly visibleTrainCardCount: number;
 
-  constructor(routes: readonly Route[]) {
+  constructor(routes: readonly Route[], { visibleTrainCardCount = 0 }: GameMapOptions = {}) {
+    if (!Number.isSafeInteger(visibleTrainCardCount) || visibleTrainCardCount < 0) {
+      throw new RangeError("Visible train card count must be a non-negative integer.");
+    }
     validateConnectivity(routes);
     this.routes = [...routes];
+    this.visibleTrainCardCount = visibleTrainCardCount;
   }
 }
 
