@@ -6,6 +6,7 @@
   "scripts": {
     "test": "bun test",
     "typecheck": "tsc --noEmit",
+    "pr:commit": "sh scripts/commit-from-message.sh",
     "pr:size": "sh scripts/check-pr-size.sh"
   },
   "devDependencies": {
