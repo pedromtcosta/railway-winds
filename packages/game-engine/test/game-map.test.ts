@@ -31,36 +31,25 @@ test("distinct routes can form a cycle", () => {
   expect(new GameMap(routes).routes).toEqual(routes);
 });
 
-test("parallel routes can share a length across colors, types, and endpoint orders", () => {
-  const grey = route("grey", a, b);
-  const blue: Route = {
-    ...route("blue", { name: "B" }, { name: "A" }),
-    type: "ferry",
-    color: "blue",
-    requiredLocomotives: 1,
-  };
-  const red: Route = { ...route("red", a, b), type: "underground", color: "red" };
-  const routes = [grey, route("bc", b, c), blue, red];
+test("parallel routes can have identical track details in either direction", () => {
+  const routes = [route("first", a, b), route("second", b, a), route("third", { name: "A" }, b)];
   expect(new GameMap(routes).routes).toEqual(routes);
 });
 
-test("parallel routes with different colors must still have the same length", () => {
-  const longer: Route = { ...route("long", b, a), length: 2, type: "regular", color: "green" };
-  expect(() => new GameMap([route("short", a, b), longer])).toThrow(/same length/i);
-});
-
-test("a color cannot be reused on a city pair, even in reverse and across types", () => {
-  const blue: Route = { ...route("blue", a, b), type: "regular", color: "blue" };
-  const red: Route = { ...route("red", b, a), type: "regular", color: "red" };
-  const blueTunnel: Route = {
-    ...route("blue-tunnel", { name: "B" }, { name: "A" }),
-    type: "underground",
-    color: "blue",
+test("parallel routes can mix lengths, colors, and route types", () => {
+  const ferry: Route = {
+    ...route("ferry", b, a),
+    length: 4,
+    type: "ferry",
+    color: "grey",
+    requiredLocomotives: 2,
   };
-  expect(() => new GameMap([blue, red, blueTunnel])).toThrow(/different colors/i);
+  const tunnel: Route = { ...route("tunnel", a, b), length: 2, type: "underground", color: "red" };
+  const routes = [route("short", a, b), ferry, tunnel, route("bc", b, c)];
+  expect(new GameMap(routes).routes).toEqual(routes);
 });
 
 test("every city must be reachable from the first route", () => {
-  const routes = [route("ab", a, b), route("bc", b, c), route("de", d, e)];
+  const routes = [route("ab", a, b), route("ba", b, a), route("bc", b, c), route("de", d, e)];
   expect(() => new GameMap(routes)).toThrow(/connected/i);
 });

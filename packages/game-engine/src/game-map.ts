@@ -18,7 +18,7 @@ export type RouteColor =
 
 interface Connection {
   readonly id: RouteId;
-  /** An unordered pair of cities. Routes sharing the pair have equal lengths and distinct colors. */
+  /** An unordered pair of cities. Multiple routes can connect the same pair. */
   readonly endpoints: readonly [City, City];
   /** Number of track spaces on the map. */
   readonly length: number;
@@ -41,48 +41,34 @@ export class GameMap {
   readonly routes: readonly Route[];
 
   constructor(routes: readonly Route[]) {
-    validateRoutes(routes);
+    validateConnectivity(routes);
     this.routes = [...routes];
   }
 }
 
-function validateRoutes(routes: readonly Route[]): void {
+function validateConnectivity(routes: readonly Route[]): void {
   if (routes.length === 0) return;
 
-  type Neighbors = Map<string, { length: number; colors: Set<RouteColor> }>;
-  const adjacency = new Map<string, Neighbors>();
+  const adjacency = new Map<string, Set<string>>();
 
-  function neighborsOf(city: string): Neighbors {
+  function neighborsOf(city: string): Set<string> {
     let neighbors = adjacency.get(city);
     if (!neighbors) {
-      neighbors = new Map();
+      neighbors = new Set();
       adjacency.set(city, neighbors);
     }
     return neighbors;
   }
 
-  for (const { endpoints: [from, to], length, color } of routes) {
-    const neighbors = neighborsOf(from.name);
-    const existing = neighbors.get(to.name);
-    if (existing) {
-      if (existing.length !== length) {
-        throw new Error(`Routes between "${from.name}" and "${to.name}" must have the same length.`);
-      }
-      if (existing.colors.has(color)) {
-        throw new Error(`Routes between "${from.name}" and "${to.name}" must have different colors.`);
-      }
-      existing.colors.add(color);
-    } else {
-      const connection = { length, colors: new Set([color]) };
-      neighbors.set(to.name, connection);
-      neighborsOf(to.name).set(from.name, connection);
-    }
+  for (const { endpoints: [from, to] } of routes) {
+    neighborsOf(from.name).add(to.name);
+    neighborsOf(to.name).add(from.name);
   }
 
   const reachable = new Set([routes[0].endpoints[0].name]);
   // Set iteration also visits cities added during the walk.
   for (const city of reachable) {
-    for (const neighbor of neighborsOf(city).keys()) {
+    for (const neighbor of neighborsOf(city)) {
       reachable.add(neighbor);
     }
   }
