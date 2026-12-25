@@ -6,6 +6,7 @@ import {
   type RouteBuildDetails, type RouteBuildResult, type RouteClaim,
 } from "./route-claim";
 import { createEuropeTrainCards, type TrainCard } from "./train-cards";
+import { scoreGame, type PlayerScore, type StationChoice } from "./scoring";
 
 /** A ticket describing a connection between two cities and its point value. */
 export type Objective = {
@@ -85,7 +86,7 @@ const trainCardPicksPerTurn = 2;
 export class Game implements GameState {
   /** Player IDs in turn order, fixed at the opening deal. */
   readonly playerIds: readonly string[];
-  /** Board whose routes, cities, visible row size, and station rules apply to this game. */
+  /** Board supplying the track layout, station rules, train inventory, and scoring schedule. */
   readonly map: GameMap;
   /** Mutable hands keyed by the seated players' IDs. */
   readonly #hands = new Map<string, PlayerHand>();
@@ -103,6 +104,12 @@ export class Game implements GameState {
   #underground?: RouteBuildDetails;
   /** Index of the active seat once everyone confirms their opening objectives. */
   #turn = 0;
+  /** Full turns still due after the trigger. Undefined until a player ends a turn at the train threshold. */
+  #finalTurnsRemaining?: number;
+  /** Confirmed station loans for each seat, including empty selections. */
+  readonly #stationChoices = new Map<string, readonly StationChoice[]>();
+  /** Final score sheet, published once the last station owner decides. */
+  #scores?: readonly PlayerScore[];
   /** Train picks left this turn. A pending objective or underground decision uses both picks. */
   #picksRemaining = trainCardPicksPerTurn;
 
@@ -156,17 +163,87 @@ export class Game implements GameState {
     return this.currentPlayerId === undefined ? 0 : this.#picksRemaining;
   }
 
-  /** Play moves from opening selection to turns once every player confirms their objectives. */
-  get phase(): "opening" | "turns" {
+  /** Current stage, including the final round and the post-play station selection. */
+  get phase(): "opening" | "turns" | "final-round" | "scoring" | "finished" {
+    if (this.#scores) return "finished";
+    if (this.#finalTurnsRemaining === 0) return "scoring";
+    if (this.#finalTurnsRemaining !== undefined) return "final-round";
     for (const hand of this.#hands.values()) {
       if (hand.opening !== "ready") return "opening";
     }
     return "turns";
   }
 
-  /** ID of the player who may act during turns, or undefined during the opening or with no seats. */
+  /** Active seat during regular and final turns. Station decisions after play can arrive in any order. */
   get currentPlayerId(): string | undefined {
-    return this.phase === "turns" ? this.playerIds[this.#turn] : undefined;
+    const phase = this.phase;
+    return phase === "turns" || phase === "final-round" ? this.playerIds[this.#turn] : undefined;
+  }
+
+  /** Full final turns remaining, including the active one. Undefined until the final round starts. */
+  get finalTurnsRemaining(): number | undefined { return this.#finalTurnsRemaining; }
+
+  /** Final score breakdowns in seating order, available after all station choices are settled. */
+  get scores(): readonly PlayerScore[] | undefined { return this.#scores; }
+
+  /** Train pieces still available to place. Only successfully claimed tracks consume pieces. */
+  trainsRemaining(playerId: string): number {
+    this.#hand(playerId);
+    let remaining = this.map.endgame.startingTrains;
+    for (const claim of this.#claimedRoutes) {
+      if (claim.playerId === playerId) remaining -= claim.route.length;
+    }
+    return remaining;
+  }
+
+  /** Owners who still have a station choice to confirm after the last turn. */
+  get pendingStationPlayers(): readonly string[] {
+    return this.phase === "scoring" ? this.playerIds.filter(id => !this.#stationChoices.has(id)) : [];
+  }
+
+  /** List each opposing track incident to one of this player's stations on the current board. */
+  stationRouteOptions(playerId: string): readonly StationChoice[] {
+    this.#hand(playerId);
+    const options: StationChoice[] = [];
+    for (const { playerId: owner, city } of this.#stations) {
+      if (owner !== playerId) continue;
+      for (const claim of this.#claimedRoutes) {
+        if (claim.playerId !== playerId && claim.route.endpoints.some(endpoint => endpoint.name === city.name)) {
+          options.push({ cityName: city.name, routeId: claim.route.id });
+        }
+      }
+    }
+    return options;
+  }
+
+  /**
+   * Confirm a player's station loans once, after the final round. Pick at most one track per built station.
+   * Omit a station to skip borrowing from it. The same choices apply to every ticket that player holds.
+   */
+  chooseStationRoutes(playerId: string, choices: readonly StationChoice[]): void {
+    if (this.phase !== "scoring" || this.#stationChoices.has(playerId)) throw new Error("No pending station choice for this player.");
+    const options = this.stationRouteOptions(playerId);
+    const cities = new Set<string>();
+    for (const { cityName, routeId } of choices) {
+      if (cities.has(cityName)) throw new Error("Choose at most one route per station.");
+      if (!options.some(option => option.cityName === cityName && option.routeId === routeId)) {
+        throw new Error("Choose an opposing claimed track incident to your station.");
+      }
+      cities.add(cityName);
+    }
+    const confirmed = choices.map(({ cityName, routeId }) => Object.freeze({ cityName, routeId }));
+    this.#stationChoices.set(playerId, Object.freeze(confirmed));
+    this.#scoreIfReady();
+  }
+
+  /** Publish scores when every station owner with an eligible connection has confirmed their choice. */
+  #scoreIfReady(): void {
+    if (this.#stationChoices.size !== this.playerIds.length) return;
+    this.#scores = scoreGame(this.map, this.#claimedRoutes, this.playerIds.map(playerId => ({
+      playerId, objectives: this.#hand(playerId).objectives,
+      stationsBuilt: this.#stations.filter(station => station.playerId === playerId).length,
+      stationChoices: this.#stationChoices.get(playerId)!,
+    })));
   }
 
   /** Look up the mutable hand for a seated player. Throws for an unknown ID. */
@@ -252,9 +329,21 @@ export class Game implements GameState {
     return [...offer];
   }
 
-  /** Clear the pending claim, pass play to the next seat, and restore its two train picks. */
+  /** Advance after a complete action. The trigger turn is followed by one full turn per seat. */
   #nextTurn(): void {
     this.#underground = undefined;
+    if (this.#finalTurnsRemaining !== undefined) {
+      this.#finalTurnsRemaining--;
+    } else if (this.trainsRemaining(this.playerIds[this.#turn]) <= this.map.endgame.finalRoundThreshold) {
+      this.#finalTurnsRemaining = this.playerIds.length;
+    }
+    if (this.#finalTurnsRemaining === 0) {
+      for (const id of this.playerIds) {
+        if (this.stationRouteOptions(id).length === 0) this.#stationChoices.set(id, Object.freeze([]));
+      }
+      this.#scoreIfReady();
+      return;
+    }
     this.#turn = (this.#turn + 1) % this.playerIds.length;
     this.#picksRemaining = trainCardPicksPerTurn;
   }
@@ -317,13 +406,15 @@ export class Game implements GameState {
    * @param routeId - ID of the specific track, including which parallel track to claim.
    * @param cardIds - Distinct cards from the player's hand covering the route's base cost.
    * @returns The claim outcome and any underground reveal. Use {@link Game.resolveUnderground} when payment is pending.
-   * @throws If the turn, track, or base payment is invalid. Base payment is checked before any reveal.
+   * @throws If the turn or track is invalid, or the player lacks the required pieces or base payment.
+   * Both the train inventory and base cards are checked before any reveal.
    */
   buildRoute(playerId: string, routeId: RouteId, cardIds: readonly string[]): RouteBuildResult {
     const hand = this.#startOfTurnHand(playerId);
     const route = this.map.routes.find(route => route.id === routeId);
     if (!route) throw new Error("Choose a route on the game map.");
     checkRouteAvailable(route, playerId, this.#claimedRoutes);
+    if (route.length > this.trainsRemaining(playerId)) throw new Error("Too few train pieces to build this route.");
     const baseCards = selectCards(hand.trainCards, cardIds);
     const color = checkBasePayment(route, baseCards);
 

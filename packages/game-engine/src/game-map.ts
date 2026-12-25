@@ -72,12 +72,51 @@ export interface StationRules {
   readonly allowLocomotives: boolean;
 }
 
+/** Inventory, final-round trigger, and points awarded by this board. */
+export interface EndgameRules {
+  /** Train pieces each player receives at setup. */
+  readonly startingTrains: number;
+  /** End a turn with this many pieces or fewer to trigger one final turn per seat. */
+  readonly finalRoundThreshold: number;
+  /** Points for owning a track of each length. Unlisted lengths earn zero. */
+  readonly routePoints: Readonly<Partial<Record<number, number>>>;
+  /** Bonus shared equally by players tied for the longest positive trail. */
+  readonly longestRoutePoints: number;
+  /** Points per station piece a player never built. */
+  readonly unusedStationPoints: number;
+}
+
+/** Default board rules, including the scoring schedule used on the Europe board. */
+const defaultEndgame: EndgameRules = {
+  startingTrains: 45, finalRoundThreshold: 2,
+  routePoints: { 1: 1, 2: 2, 3: 4, 4: 7, 6: 15, 8: 21 },
+  longestRoutePoints: 20, unusedStationPoints: 4,
+};
+
+/** Copy the scoring table and validate whole-piece inventories and point awards at map creation. */
+function endgameRules(overrides?: Partial<EndgameRules>): EndgameRules {
+  const rules = { ...defaultEndgame, ...overrides };
+  for (const value of [rules.startingTrains, rules.finalRoundThreshold, rules.longestRoutePoints, rules.unusedStationPoints]) {
+    if (!Number.isSafeInteger(value) || value < 0) throw new RangeError("Endgame settings must be non-negative integers.");
+  }
+  for (const [key, points] of Object.entries(rules.routePoints)) {
+    const length = Number(key);
+    if (!Number.isSafeInteger(length) || length < 1 || String(length) !== key ||
+        points === undefined || !Number.isSafeInteger(points) || points < 0) {
+      throw new RangeError("Route points need positive whole lengths and non-negative whole scores.");
+    }
+  }
+  return Object.freeze({ ...rules, routePoints: Object.freeze({ ...rules.routePoints }) });
+}
+
 /** Rules that vary by board alongside its route layout. */
 interface GameMapOptions {
   /** Target size of the face-up train card row. Defaults to zero. */
   readonly visibleTrainCardCount?: number;
   /** Station payment schedule and restrictions. Omit to disable station building. */
   readonly stationRules?: StationRules;
+  /** Override individual endgame settings. Supplying routePoints replaces the entire length table. */
+  readonly endgame?: Partial<EndgameRules>;
 }
 
 /** A validated network of routes together with the rules specific to its board. */
@@ -88,15 +127,18 @@ export class GameMap {
   readonly visibleTrainCardCount: number;
   /** Station construction rules, if this board supports stations. */
   readonly stationRules?: StationRules;
+  /** Validated train inventory and scoring rules for this map. */
+  readonly endgame: EndgameRules;
 
   /** Copy the routes and board settings after checking connectivity, route costs, and configuration bounds. */
-  constructor(routes: readonly Route[], { visibleTrainCardCount = 0, stationRules }: GameMapOptions = {}) {
+  constructor(routes: readonly Route[], { visibleTrainCardCount = 0, stationRules, endgame }: GameMapOptions = {}) {
     if (!Number.isSafeInteger(visibleTrainCardCount) || visibleTrainCardCount < 0) {
       throw new RangeError("Visible train card count must be a non-negative integer.");
     }
     validateRoutes(routes);
     this.routes = [...routes];
     this.visibleTrainCardCount = visibleTrainCardCount;
+    this.endgame = endgameRules(endgame);
     if (stationRules) {
       const costs = [...stationRules.costs];
       if (costs.some(cost => !Number.isSafeInteger(cost) || cost < 0)) {
