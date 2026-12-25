@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
-import { createGame } from "@railway-winds/game-engine";
+import {
+  createEuropeTrainCards, createGame, type Card, type Game, type Objective,
+} from "@railway-winds/game-engine";
 
 test("a game keeps its starting players when the lobby list changes", () => {
   const lobby = ["ana", "pedro"];
@@ -8,4 +10,154 @@ test("a game keeps its starting players when the lobby list changes", () => {
   lobby.push("sam");
 
   expect(game.playerIds).toEqual(["ana", "pedro"]);
+});
+
+const players = ["ana", "pedro"];
+const ids = (cards: readonly Card[]) => cards.map(card => card.id);
+
+function setup(trainCount = 12, objectiveCount = 16) {
+  const objectives: Objective[] = Array.from({ length: objectiveCount }, (_, i) => ({
+    endpoints: [{ name: "Junction" }, { name: `Stop ${i + 1}` }],
+    points: i + 1,
+  }));
+  const trains = createEuropeTrainCards().slice(-trainCount);
+  return createGame(players, { trainCards: trains, objectives, randomIndex: upper => upper - 1 });
+}
+
+function keepAll(game: Game, playerId: string) {
+  game.keepObjectives(playerId, ids(game.hand(playerId).objectives));
+}
+
+test("the opening deals four train cards and four objectives per player before turns begin", () => {
+  const game = createGame(players);
+  const dealt = players.map(id => game.hand(id));
+  for (const hand of dealt) {
+    expect(hand.trainCards).toHaveLength(4);
+    expect(hand.objectives).toHaveLength(4);
+  }
+  expect(new Set(dealt.flatMap(hand => ids(hand.trainCards))).size).toBe(8);
+  expect(new Set(dealt.flatMap(hand => ids(hand.objectives))).size).toBe(8);
+  expect(game.trainDeck.drawCount).toBe(102);
+  expect(game.currentPlayerId).toBeUndefined();
+  expect(game.phase).toBe("opening");
+  keepAll(game, "pedro");
+  expect(() => game.drawTrainCards("ana")).toThrow();
+  expect(() => game.payTrainCards("pedro", [dealt[1].trainCards[0].id])).toThrow();
+  keepAll(game, "ana");
+  expect(game.phase).toBe("turns");
+  expect(game.currentPlayerId).toBe("ana");
+});
+
+test("objective IDs identify physical copies and their shuffle hash follows their order", () => {
+  const objective: Objective = { endpoints: [{ name: "East" }, { name: "West" }], points: 3 };
+  const other: Objective = { endpoints: [{ name: "East" }, { name: "North" }], points: 5 };
+  const deal = (objectives: Objective[]) =>
+    createGame(["ana"], { objectives, randomIndex: upper => upper - 1 });
+  const first = deal([objective, objective, other, other]);
+  const second = deal([other, other, objective, objective]);
+  const firstOrder = ids(first.hand("ana").objectives);
+  expect(new Set(firstOrder).size).toBe(4);
+  expect(ids(second.hand("ana").objectives)).toEqual([...firstOrder.slice(2), ...firstOrder.slice(0, 2)]);
+  expect(first.objectiveDeck.lastShuffleHash).not.toBe(second.objectiveDeck.lastShuffleHash);
+});
+
+test("exchange a subset once, then keep any of the original and replacement objectives", () => {
+  const game = setup();
+  const original = ids(game.hand("ana").objectives);
+  const other = ids(game.hand("pedro").objectives);
+  game.replaceObjectives("ana", original.slice(2));
+  const after = ids(game.hand("ana").objectives);
+  expect(after).toHaveLength(4);
+  expect(after.slice(0, 2)).toEqual(original.slice(0, 2));
+  expect(after.slice(2).every(id => !original.includes(id) && !other.includes(id))).toBe(true);
+  expect(game.hand("ana").opening).toBe("exchanged");
+  expect(() => game.replaceObjectives("ana", [after[0]])).toThrow();
+  game.keepObjectives("ana", [after[1], after[2]]);
+  expect(ids(game.hand("ana").objectives)).toEqual([after[1], after[2]]);
+  expect(game.objectiveDeck.discardCount).toBe(4);
+  expect(() => game.keepObjectives("ana", [])).toThrow();
+  expect(() => game.replaceObjectives("ana", [])).toThrow();
+});
+
+test("exchanged and finally discarded objectives stay unavailable to the next player", () => {
+  const game = setup(12, 13);
+  const original = ids(game.hand("ana").objectives);
+  game.replaceObjectives("ana", original);
+  const replacements = ids(game.hand("ana").objectives);
+  game.keepObjectives("ana", []);
+  expect(game.hand("ana").objectives).toEqual([]);
+  expect(game.objectiveDeck.drawCount).toBe(1);
+  expect(game.objectiveDeck.discardCount).toBe(8);
+
+  const before = game.hand("pedro");
+  expect(() => game.replaceObjectives("pedro", ids(before.objectives))).toThrow();
+  expect(game.hand("pedro")).toEqual(before);
+  game.replaceObjectives("pedro", [before.objectives[0].id]);
+  const unavailable = new Set([...original, ...replacements]);
+  expect(game.hand("pedro").objectives.every(card => !unavailable.has(card.id))).toBe(true);
+  expect(game.objectiveDeck.drawCount).toBe(0);
+  keepAll(game, "pedro");
+  expect(game.currentPlayerId).toBe("ana");
+});
+
+test("invalid opening choices leave the player's exchange and confirmation available", () => {
+  const game = setup();
+  const own = game.hand("ana").objectives[0].id;
+  const other = game.hand("pedro").objectives[0].id;
+  expect(() => game.replaceObjectives("ana", [own, own])).toThrow();
+  expect(() => game.keepObjectives("ana", [other])).toThrow();
+  game.replaceObjectives("ana", []);
+  expect(game.objectiveDeck.drawCount).toBe(8);
+  keepAll(game, "ana");
+  keepAll(game, "pedro");
+  expect(() => game.replaceObjectives("pedro", [other])).toThrow();
+});
+
+test("paying and drawing rotate turns and the last card in the pile is drawn first", () => {
+  const game = setup(9);
+  for (const id of players) keepAll(game, id);
+  const beforePay = game.hand("ana").trainCards;
+  const paid = beforePay.slice(0, 3);
+  game.payTrainCards("ana", ids(paid));
+  expect(game.hand("ana").trainCards).toEqual(beforePay.slice(3));
+  expect(game.trainDeck.discardCount).toBe(3);
+  expect(game.trainDeck.drawCount).toBe(1);
+  expect(game.currentPlayerId).toBe("pedro");
+
+  const beforeDraw = game.hand("pedro").trainCards;
+  const top = createEuropeTrainCards().at(-1)!;
+  const drawn = game.drawTrainCards("pedro");
+  expect(drawn).toEqual([top, paid[0]]);
+  expect(game.hand("pedro").trainCards).toEqual([...beforeDraw, ...drawn]);
+  expect(game.trainDeck.discardCount).toBe(0);
+  expect(game.trainDeck.drawCount).toBe(2);
+  expect(game.currentPlayerId).toBe("ana");
+  expect(game.drawTrainCards("ana")).toEqual(paid.slice(1));
+  expect(game.currentPlayerId).toBe("pedro");
+});
+
+test("failed payments and draws leave the hand, piles and active player intact", () => {
+  const game = setup(9);
+  for (const id of players) keepAll(game, id);
+  const hand = game.hand("ana");
+  const deck = game.trainDeck;
+  const own = hand.trainCards[0].id;
+  const other = game.hand("pedro").trainCards[0].id;
+  expect(() => game.drawTrainCards("pedro")).toThrow();
+  expect(() => game.payTrainCards("pedro", [other])).toThrow();
+  expect(() => game.payTrainCards("ana", [own, other])).toThrow();
+  expect(() => game.payTrainCards("ana", [own, own])).toThrow();
+  expect(() => game.payTrainCards("ana", [])).toThrow();
+  expect(() => game.drawTrainCards("ana")).toThrow();
+  expect(game.hand("ana")).toEqual(hand);
+  expect(game.trainDeck).toEqual(deck);
+  expect(game.currentPlayerId).toBe("ana");
+  game.payTrainCards("ana", [own]);
+  expect(game.drawTrainCards("pedro")).toHaveLength(2);
+});
+
+test("setup rejects ambiguous player IDs and supplies too small for the opening deal", () => {
+  expect(() => createGame(["ana", "ana"])).toThrow();
+  expect(() => setup(7)).toThrow();
+  expect(() => setup(8, 7)).toThrow();
 });

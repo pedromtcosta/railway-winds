@@ -1,10 +1,9 @@
 export { GameMap } from "./game-map";
 export type { City, Route, RouteColor, RouteId, RouteType } from "./game-map";
 
-export interface GameState {
-  readonly playerIds: readonly string[];
-}
-
-export function createGame(playerIds: readonly string[]): GameState {
-  return { playerIds: [...playerIds] };
-}
+export { Deck } from "./deck";
+export type { Card, RandomIndex } from "./deck";
+export { createGame, Game } from "./game";
+export type { GameOptions, GameState, Objective, ObjectiveCard } from "./game";
+export { createEuropeTrainCards } from "./train-cards";
+export type { TrainCard, TrainCardColor } from "./train-cards";
