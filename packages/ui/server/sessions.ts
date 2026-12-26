@@ -1,6 +1,6 @@
-import { hostGame, joinGame, profileName, Table, type GameAction, type PeerOptions, type Receipt } from "@railway-winds/connection";
+import { acceptManualOffer, hostGame, joinGame, profileName, Table, type GameAction, type GuestSeat, type ManualOffer, type PeerOptions, type Receipt } from "@railway-winds/connection";
 import { practice } from "./practice";
-import { hostPlayerCounts, publicRelays } from "../src/hosting";
+import { hostPlayerCounts } from "../src/hosting";
 import { scenes, type Scene } from "../src/scenes";
 import type { TableView } from "../src/session-types";
 
@@ -9,6 +9,8 @@ interface Session {
   view(): TableView;
   selectSeat?(playerId: unknown): void;
   setUnlimitedCards?(enabled: boolean): void;
+  createOffer?(player: string, reusePending: boolean): Promise<ManualOffer>;
+  applyReply?(player: string, reply: unknown): Promise<void>;
   reissueInvite?(player: string): void;
   setDisplayName?(name: string): void | Promise<void>;
   play(action: GameAction, id: string): Receipt | Promise<Receipt>;
@@ -38,6 +40,24 @@ function hostPlayers(input: Record<string, unknown>): string[] {
   return input.players.map(p => p.trim());
 }
 
+function iceOptions(): Partial<PeerOptions> {
+  return Bun.env.RAILWAY_ICE_SERVERS ? { iceServers: JSON.parse(Bun.env.RAILWAY_ICE_SERVERS) } : {};
+}
+
+function networkSession(seat: Awaited<ReturnType<typeof hostGame>> | GuestSeat, manual: boolean): Session {
+  const host = "invites" in seat ? seat : undefined;
+  const { stationRules, endgame } = seat.board;
+  return {
+    view: () => ({
+      mode: host ? "host" : "guest", state: seat.state, room: seat.room, rules: { stationRules, endgame }, manual,
+      connected: "connected" in seat ? seat.connected : true, invites: host && !manual ? [...host.invites] : undefined,
+    }),
+    createOffer: manual ? host?.createManualOffer : undefined, applyReply: manual ? host?.applyManualReply : undefined,
+    reissueInvite: manual ? host?.resetManualSeat : host?.reissueInvite,
+    setDisplayName: seat.setDisplayName, play: seat.play, close: seat.close,
+  };
+}
+
 /** Create a loopback API with an independent capability for every game or playground. */
 export function tableApi() {
   interface Command {
@@ -47,6 +67,7 @@ export function tableApi() {
     receipt: Promise<Receipt>;
   }
   const sessions = new Map<string, { seat: Session; commands: Map<string, Command>; busy: boolean; }>();
+  const waiting = new Map<string, Awaited<ReturnType<typeof acceptManualOffer>>>();
   async function open(input: Record<string, unknown>): Promise<Session> {
     const displayName = input.displayName === undefined ? undefined : profileName(input.displayName);
     if (input.mode === "solo" || input.mode === "playground") {
@@ -74,15 +95,15 @@ export function tableApi() {
         play: (action, id) => table.submit(playerId, { action, id, revision: table.revision }), close() { },
       };
     }
-    const peerOptions: Partial<PeerOptions> = {};
-    if (Bun.env.RAILWAY_ICE_SERVERS) peerOptions.iceServers = JSON.parse(Bun.env.RAILWAY_ICE_SERVERS);
-    let seat: Awaited<ReturnType<typeof hostGame | typeof joinGame>>;
+    const peerOptions = iceOptions();
     const mode = input.mode;
     if (mode === "host") {
       const players = hostPlayers(input);
-      const relayUrl = relay(input.relayUrl === undefined ? publicRelays[0] : input.relayUrl);
-      seat = await hostGame({ players, hostId: players[0], relayUrl, peerOptions, displayName });
+      const relayUrl = input.relayUrl === undefined ? undefined : relay(input.relayUrl);
+      const seat = await hostGame({ players, hostId: players[0], relayUrl, peerOptions, displayName });
+      return networkSession(seat, seat.manual);
     } else if (mode === "guest") {
+      let seat: GuestSeat;
       const credential = input.invite ?? input.reconnect;
       if (!credential || typeof credential !== "object" ||
         !("hostPublicKey" in credential) || typeof credential.hostPublicKey !== "string" || !("relayUrl" in credential)) {
@@ -95,17 +116,9 @@ export function tableApi() {
       } else if (input.invite === undefined && "reconnectSecret" in credential && typeof credential.reconnectSecret === "string") {
         seat = await joinGame({ ...address, reconnectSecret: credential.reconnectSecret }, peerOptions, displayName);
       } else throw new Error("Invalid seat invite.");
-    } else throw new Error("Unknown table mode.");
-    const { stationRules, endgame } = seat.board;
-    return {
-      view: () => ({
-        mode, state: seat.state, room: seat.room, rules: { stationRules, endgame },
-        connected: "connected" in seat ? seat.connected : true, invites: "invites" in seat ? [...seat.invites] : undefined
-      }),
-      reissueInvite: "reissueInvite" in seat ? seat.reissueInvite : undefined,
-      setDisplayName: name => seat.setDisplayName(name),
-      play: (action, id) => seat.play(action, id), close: () => seat.close()
-    };
+      return networkSession(seat, false);
+    }
+    throw new Error("Unknown table mode.");
   }
   return async (request: Request) => {
     const url = new URL(request.url);
@@ -116,6 +129,18 @@ export function tableApi() {
     try {
       const posting = request.method === "POST";
       if (posting && !request.headers.get("content-type")?.startsWith("application/json")) return json({ error: "Expected JSON." }, 415);
+      if (posting && url.pathname === "/api/manual-accept") {
+        const { invite, displayName, reconnectSecret } = await request.json();
+        if (typeof reconnectSecret !== "string") throw new Error("Invalid reconnect key.");
+        const guest = await acceptManualOffer(invite, iceOptions(), displayName, reconnectSecret);
+        const key = crypto.randomUUID();
+        waiting.set(key, guest);
+        void guest.connected.then(connected => {
+          if (!waiting.delete(key)) return;
+          sessions.set(key, { seat: networkSession(connected, true), commands: new Map(), busy: false });
+        }, () => waiting.delete(key));
+        return json({ key, reply: guest.reply });
+      }
       if (posting && url.pathname === "/api/open") {
         const session = await open(await request.json());
         const key = crypto.randomUUID();
@@ -123,10 +148,26 @@ export function tableApi() {
         return json({ key, view: session.view() });
       }
       const key = request.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
+      const exchange = waiting.get(key);
+      if (exchange && request.method === "GET" && url.pathname === "/api/manual-status") return json({ reply: exchange.reply });
+      if (exchange && posting && url.pathname === "/api/close") {
+        waiting.delete(key);
+        await exchange.close();
+        return json({});
+      }
       const entry = sessions.get(key);
       if (!entry) return json({ error: "This local session has ended." }, 404);
       const session = entry.seat;
       if (request.method === "GET" && url.pathname === "/api/state") return json(session.view());
+      if (request.method === "GET" && url.pathname === "/api/manual-status") return json({ view: session.view() });
+      if (posting && (url.pathname === "/api/manual-offer" || url.pathname === "/api/manual-reply")) {
+        if (!session.createOffer || !session.applyReply) return json({ error: "Only the host can exchange invitations." }, 403);
+        const { playerId, reply } = await request.json();
+        if (typeof playerId !== "string") throw new Error("Unknown manual seat.");
+        if (url.pathname === "/api/manual-offer") return json(await session.createOffer(playerId, true));
+        await session.applyReply(playerId, reply);
+        return json({});
+      }
       if (posting && url.pathname === "/api/reinvite") {
         if (!session.reissueInvite) return json({ error: "Only the host can replace an invitation." }, 403);
         const { playerId, roomRevision } = await request.json();

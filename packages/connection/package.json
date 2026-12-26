@@ -8,6 +8,7 @@
     "./room": "./src/room.ts"
   },
   "dependencies": {
+    "@noble/curves": "2.4.0",
     "@railway-winds/game-engine": "workspace:*",
     "nostr-tools": "2.27.0",
     "werift": "0.29.4",

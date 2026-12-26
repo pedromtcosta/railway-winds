@@ -1,5 +1,17 @@
 /** Player-facing diagnostics received from the local service, the engine or a remote host. */
 export const errors: Readonly<Record<string, string>> = {
+  "Invalid reconnect key.": "A chave de reconexão é inválida.",
+  "Unknown manual seat.": "Esse lugar não está disponível para troca manual.",
+  "Invalid manual invitation.": "O convite para troca manual é inválido.",
+  "Invalid manual reply.": "A resposta ao convite é inválida.",
+  "Create a fresh invitation for this seat.": "Crie um novo convite para este lugar.",
+  "This invitation has been replaced.": "Este convite foi substituído.",
+  "This reply belongs to a different invitation.": "Esta resposta é de outro convite.",
+  "This reply uses the wrong reconnect key.": "Esta resposta usa a chave de reconexão errada.",
+  "Use the browser that accepted this seat or ask the host to replace its invitation.": "Use o navegador em que aceitou este lugar ou peça que o anfitrião substitua o convite.",
+  "Manual exchange timed out.": "O prazo para trocar o convite e a resposta terminou.",
+  "Paste the complete reply from your guest.": "Cole a resposta completa do convidado.",
+  "Only the host can exchange invitations.": "Só o anfitrião pode trocar convites.",
   "Use a single line of up to 32 characters for your name.": "Use uma linha com até 32 caracteres para o seu nome.",
   "Paste the complete JSON invitation from your host.": "Cole o convite JSON completo enviado pelo anfitrião.",
   "Paste a private seat invitation.": "Cole um convite privado para a mesa.",

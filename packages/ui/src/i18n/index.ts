@@ -80,6 +80,6 @@ export function localizeError(message: string, connecting = false) {
   if (station) return `Esta estação custa ${count(Number(station[1]), "1 train card", "{n} train cards")}.`;
   const limit = /^This map supports at most (\d+) players\.$/.exec(message);
   if (limit) return `Este mapa comporta no máximo ${limit[1]} jogadores.`;
-  return connecting ? "Não foi possível conectar à mesa. Confira o convite e o endereço do relay." :
+  return connecting ? "Não foi possível conectar à mesa. Confira o convite e tente novamente." :
     "Não foi possível concluir a jogada. Confira a mesa e tente novamente.";
 }

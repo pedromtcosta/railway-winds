@@ -15,10 +15,9 @@ Open **Profile** in the header to set your display name. This browser remembers 
 
 ## Play with friends
 
-1. Choose **Host a table** and select the number of players, including yourself (2–5). Keep the preselected Primal relay, select nos.lol, or choose **Custom relay…** and enter a WebSocket address. For a custom relay, look for one that allows public reads and writes for ephemeral events of kind `21178`. [Browse relays on nostr.watch](https://nostr.watch/).
-2. You play seat **#1**. Copy the private invitation for **#2** and send it to the friend who plays next. Repeat for each remaining seat. Each invitation includes the selected relay address.
-3. Each guest opens their own local game table, chooses **Join with an invite**, and pastes their invitation. The relay handles signaling and the existing WebRTC connection carries game actions.
-   Everyone already at the table sees a notice when a guest joins or reconnects. The player list shows who is in the room and which seats are still waiting.
+1. Choose **Host a table**, select 2–5 players and leave **Manual exchange** selected. You play seat **#1**.
+2. Choose **Invite #2**. Copy the invitation and send it to that player through your private chat. Keep your table running. You can close the dialog and reopen it to finish the same exchange.
+3. The guest opens **Join with an invite**, pastes the invitation and chooses **Accept invitation**. They copy their reply back through the same chat and keep their table open. Paste it under **Reply from your guest** and choose **Connect guest**. The guest sees their hand once connected. Repeat for each seat. Each exchange expires after ten minutes.
 4. Choose opening objectives in seat order. Draw cards from the market on the left. To build, select a track or city on the map or in **Map selection**, adjust the suggested payment using your cards below the board, then choose **Build connection** or **Build station** on the right. Each hand card shows how many you own and how many you have selected.
 
 Click **Discard pile** at the foot of the market to inspect discarded train cards, newest first. Any seat can inspect the pile between turns.
@@ -33,7 +32,11 @@ At the end of the game, click a highlighted opponent’s connection beside your 
 
 After station choices are settled, **Final standings** opens over the board. Expand a player to inspect their score and tickets. **View final standings** reopens the results.
 
-Keep the local Bun processes running. Refreshing the same browser tab restores its session. An invitation is consumed when the first guest connects. Choose **Rejoin table** in the accepting tab to return. You can also paste the original invitation again in the browser profile where you accepted it. That browser keeps a separate private reconnect key in local storage. Clearing its site data removes that key. The host can choose **Replace invite** to disconnect a seat, revoke its reconnect key and copy a fresh invitation for the same hand. Ending the hosted game or stopping its Bun process ends the in-memory game. See the [connection guide](../connection/README.md) for STUN and TURN configuration with `RAILWAY_ICE_SERVERS`.
+Keep the local Bun processes running. Refreshing the same tab restores its session, including a reply waiting for the host. To reconnect, the host chooses **Invite** for the same seat and the guest accepts the fresh invitation in the browser profile where they first joined. That browser holds the private reconnect key. If it is lost, the host can choose **Replace invite** to revoke the old access and issue a fresh invitation for the same hand. Ending the hosted game or stopping its Bun process ends the in-memory game.
+
+Manual invitations and replies contain network addresses. Send each through a private channel where you recognize the other player. By default manual tables use direct network candidates. If the exchange succeeds but the guest cannot connect across networks, both players can configure STUN or TURN with `RAILWAY_ICE_SERVERS`. [Connection guide](../connection/README.md)
+
+Hosts can also select a Nostr relay in the signaling menu. With that option the guest accepts the private invitation and the relay delivers the connection details automatically. A returning guest can use **Rejoin table** in the accepting tab.
 
 ## Playground
 

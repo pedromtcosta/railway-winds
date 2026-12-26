@@ -10,6 +10,11 @@ export function createPeer(options?: Partial<PeerOptions>) {
   return new RTCPeerConnection({ ...options, iceUseDefaultStunServer: false, iceGatheringCompletion: "blocking" });
 }
 
+/** Manual tables contact an ICE server only when their operator configures one. */
+export function createManualPeer(options?: Partial<PeerOptions>) {
+  return createPeer({ ...options, iceServers: options?.iceServers ?? [] });
+}
+
 /** Serialize a single message over the ordered game channel. */
 export function send(channel: RTCDataChannel, message: unknown): void {
   channel.send(JSON.stringify(message));

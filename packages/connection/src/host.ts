@@ -1,8 +1,9 @@
 import type { GameOptions } from "@railway-winds/game-engine";
 import type { RTCDataChannel } from "werift";
 import { isRecord, type GameAction } from "./actions";
-import { channelLabel, connectTimeout, createPeer, reason, send, type PeerOptions } from "./peer";
+import { channelLabel, connectTimeout, createManualPeer, createPeer, reason, send, type PeerOptions } from "./peer";
 import { identity, openMailbox, type SeatInvite, type Signal } from "./signaling";
+import { exchangeTimeout, readReply, signOffer, type ManualOffer } from "./manual";
 import { Table } from "./table";
 import { profileName, type RoomState } from "./room";
 
@@ -14,8 +15,8 @@ export async function hostGame(options: {
   hostId: string;
   /** Host's public display name, independent of their seat ID. */
   displayName?: string;
-  /** Signaling relay reachable by all seats. */
-  relayUrl: string;
+  /** Omit for manual signaling, or supply a relay reachable by all seats. */
+  relayUrl?: string;
   /** Map, decks and shuffle used by the authoritative engine. */
   gameOptions?: GameOptions;
   /** ICE settings shared by the host's peer connections. */
@@ -35,7 +36,7 @@ export async function hostGame(options: {
   function issueInvite(player: string) {
     const guest = identity();
     seats.set(player, { player, inviteKey: guest.pubkey });
-    invites.set(player, { relayUrl, hostPublicKey: host.pubkey, seatSecret: Buffer.from(guest.secret).toString("hex") });
+    if (relayUrl !== undefined) invites.set(player, { relayUrl, hostPublicKey: host.pubkey, seatSecret: Buffer.from(guest.secret).toString("hex") });
   }
   for (const player of players) if (player !== hostId) issueInvite(player);
   function authors() {
@@ -46,6 +47,10 @@ export async function hostGame(options: {
   }
   type Link = ReturnType<typeof createPeer>;
   const pending = new Map<string, Link>();
+  interface Admission { claiming: boolean; nextKey?: string; name?: string; }
+  const exchanges = new Map<string, {
+    peer: Link; offer: ManualOffer; admit: (admission: Admission) => void;
+  }>();
   const active = new Map<string, { peer: Link; channel: RTCDataChannel }>();
   const links = new Set<Link>();
   const updates = new EventTarget();
@@ -113,27 +118,40 @@ export async function hostGame(options: {
     const nextKey = offer.reconnectPublicKey;
     if (claiming && seat.reconnectKey) {
       const type = seat.reconnectKey === nextKey ? "use-reconnect" : "redeemed";
-      await mailbox.send(sender, { type, attempt: offer.attempt }).catch(() => {});
+      await mailbox?.send(sender, { type, attempt: offer.attempt }).catch(() => {});
       return;
     }
     if (claiming && !availableKey(nextKey)) return;
-    const player = seat.player;
-    const member = room.members.find(m => m.id === player)!;
     let name: string | undefined;
     if (offer.displayName !== undefined) {
       try { name = profileName(offer.displayName); } catch { return; }
     }
-    const peer = createPeer(options.peerOptions);
+    const { peer, attach } = preparePeer(seat, () => ({ claiming, nextKey, name }), connectTimeout);
+    peer.onDataChannel.subscribe(attach);
+    try {
+      await peer.setRemoteDescription({ type: "offer", sdp: offer.sdp });
+      await peer.setLocalDescription(await peer.createAnswer());
+      if (!closed && pending.get(seat.player) === peer) {
+        await mailbox?.send(sender, { type: "answer", sdp: peer.localDescription!.sdp, attempt: offer.attempt });
+      }
+    } catch { await peer.close(); }
+  }
+
+  function preparePeer(seat: SeatAccess, admission: () => Admission | undefined, timeout: number) {
+    const player = seat.player;
+    const member = room.members.find(m => m.id === player)!;
+    const peer = relayUrl === undefined ? createManualPeer(options.peerOptions) : createPeer(options.peerOptions);
     links.add(peer);
     const previous = pending.get(player);
     pending.set(player, peer);
     if (previous) void previous.close();
-    const timer = setTimeout(() => void peer.close(), connectTimeout);
+    const timer = setTimeout(() => void peer.close(), timeout);
     peer.connectionStateChange.subscribe(state => {
       if (state === "failed" || state === "disconnected") void peer.close();
       if (state !== "closed") return;
       clearTimeout(timer);
       links.delete(peer);
+      if (exchanges.get(player)?.peer === peer) exchanges.delete(player);
       if (pending.get(player) === peer) pending.delete(player);
       if (active.get(player)?.peer === peer) {
         active.delete(player);
@@ -141,12 +159,14 @@ export async function hostGame(options: {
         publishRoom();
       }
     });
-    peer.onDataChannel.subscribe(channel => {
+    const attach = (channel: RTCDataChannel) => {
       if (channel.label !== channelLabel || !channel.ordered || channel.maxRetransmits !== null ||
           channel.maxPacketLifeTime !== null) { channel.close(); return; }
       /** Install exactly one channel for this offer and resume from the latest committed state. */
       const connected = () => {
-        if (closed || pending.get(player) !== peer) return;
+        const authenticated = admission();
+        if (!authenticated || closed || pending.get(player) !== peer) return;
+        const { claiming, nextKey, name } = authenticated;
         clearTimeout(timer);
         pending.delete(player);
         const old = active.get(player);
@@ -160,7 +180,7 @@ export async function hostGame(options: {
         if (claiming && nextKey) {
           invites.delete(player);
           seat.reconnectKey = nextKey;
-          mailbox.setAuthors(authors());
+          mailbox?.setAuthors(authors());
         }
         Object.assign(member, arrival);
         active.set(player, { peer, channel });
@@ -193,36 +213,76 @@ export async function hostGame(options: {
         if (state === "closed") void peer.close();
       });
       if (channel.readyState === "open") connected();
-    });
-    try {
-      await peer.setRemoteDescription({ type: "offer", sdp: offer.sdp });
-      await peer.setLocalDescription(await peer.createAnswer());
-      if (!closed && pending.get(player) === peer) {
-        await mailbox.send(sender, { type: "answer", sdp: peer.localDescription!.sdp, attempt: offer.attempt });
-      }
-    } catch { await peer.close(); }
+    };
+    return { peer, attach };
   }
 
-  const mailbox = await openMailbox(relayUrl, host.secret, authors(), (sender, offer) => { void accept(sender, offer); });
+  const mailbox = relayUrl !== undefined ? await openMailbox(relayUrl, host.secret, authors(), (sender, offer) => { void accept(sender, offer); }) : undefined;
+  function resetSeat(player: string) {
+    if (closed || !seats.has(player)) throw new Error("Unknown guest seat.");
+    exchanges.delete(player);
+    const negotiating = pending.get(player);
+    const connected = active.get(player);
+    pending.delete(player);
+    active.delete(player);
+    queuedNames.delete(player);
+    if (negotiating) void negotiating.close();
+    if (connected) void connected.peer.close();
+    issueInvite(player);
+    mailbox?.setAuthors(authors());
+    const member = room.members.find(m => m.id === player)!;
+    member.connected = false;
+    publishRoom();
+  }
   return {
+    manual: !mailbox,
+    resetManualSeat(player: string) {
+      if (mailbox) throw new Error("Unknown manual seat.");
+      resetSeat(player);
+    },
+    async createManualOffer(player: string, reusePending = false) {
+      const seat = seats.get(player);
+      if (closed || mailbox || !seat) throw new Error("Unknown manual seat.");
+      const waiting = exchanges.get(player);
+      if (reusePending && waiting && waiting.offer.expiresAt > Date.now() && pending.get(player) === waiting.peer) return { ...waiting.offer };
+      let admission: Admission | undefined;
+      const { peer, attach } = preparePeer(seat, () => admission, exchangeTimeout);
+      const expiresAt = Date.now() + exchangeTimeout;
+      try {
+        attach(peer.createDataChannel(channelLabel, { ordered: true }));
+        await peer.setLocalDescription(await peer.createOffer());
+        if (closed || pending.get(player) !== peer) throw new Error("This invitation has been replaced.");
+        const offer = signOffer({ hostPublicKey: host.pubkey, seatId: seat.inviteKey, player, attempt: crypto.randomUUID(),
+          returning: !!seat.reconnectKey, expiresAt, sdp: peer.localDescription!.sdp }, host.secret);
+        exchanges.set(player, { peer, offer, admit: value => { admission = value; } });
+        return { ...offer };
+      } catch (error) { await peer.close(); throw error; }
+    },
+    async applyManualReply(player: string, value: unknown) {
+      const exchange = exchanges.get(player);
+      const seat = seats.get(player);
+      if (closed || !exchange || !seat || Date.now() >= exchange.offer.expiresAt || pending.get(player) !== exchange.peer) {
+        throw new Error("Create a fresh invitation for this seat.");
+      }
+      const reply = readReply(value);
+      if (reply.player !== player || reply.hostPublicKey !== host.pubkey || reply.seatId !== seat.inviteKey ||
+        reply.attempt !== exchange.offer.attempt) throw new Error("This reply belongs to a different invitation.");
+      if (seat.reconnectKey ? reply.guestPublicKey !== seat.reconnectKey : !availableKey(reply.guestPublicKey)) {
+        throw new Error("This reply uses the wrong reconnect key.");
+      }
+      const name = reply.displayName === undefined ? undefined : profileName(reply.displayName);
+      exchanges.delete(player);
+      exchange.admit({ claiming: !seat.reconnectKey, nextKey: reply.guestPublicKey, name });
+      try { await exchange.peer.setRemoteDescription({ type: "answer", sdp: reply.sdp }); }
+      catch (error) { await exchange.peer.close(); throw error; }
+    },
     /** Private invitations indexed by player ID. */
     get invites() { return structuredClone(invites); },
     /** Revoke a claimed seat on every channel and issue a new private invitation for its current hand. */
     reissueInvite(player: string) {
-      if (closed || !seats.has(player)) throw new Error("Unknown guest seat.");
+      if (closed || !mailbox || !seats.has(player)) throw new Error("Unknown guest seat.");
       if (invites.has(player)) return { ...invites.get(player)! };
-      const negotiating = pending.get(player);
-      const connected = active.get(player);
-      pending.delete(player);
-      active.delete(player);
-      queuedNames.delete(player);
-      if (negotiating) void negotiating.close();
-      if (connected) void connected.peer.close();
-      issueInvite(player);
-      mailbox.setAuthors(authors());
-      const member = room.members.find(m => m.id === player)!;
-      member.connected = false;
-      publishRoom();
+      resetSeat(player);
       return { ...invites.get(player)! };
     },
     /** Public roster, including reserved seats that have yet to join. */
@@ -246,7 +306,7 @@ export async function hostGame(options: {
     async close() {
       closed = true;
       for (const timer of profileTimers.values()) clearTimeout(timer);
-      mailbox.close();
+      mailbox?.close();
       await Promise.all([...links].map(peer => peer.close()));
     },
   };

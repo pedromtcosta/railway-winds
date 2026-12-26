@@ -655,3 +655,43 @@ test("the score overlay ranks points ties by completed tickets and shares a rank
   expect(html).toContain('class="score-rank">#3</span><strong>Ada');
   await tab.close();
 });
+
+test("a manual guest can cancel, restore the waiting reply, and enter the table after the host pastes it", async () => {
+  const api = tableApi(), host = browser(api), visitor = browser(api);
+  await host.open({ mode: "host", playerCount: 2 });
+  let token = "";
+  const asGuest = (path: string, body?: unknown) => api(new Request("http://127.0.0.1/api/" + path, {
+    method: body === undefined ? "GET" : "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }));
+  try {
+    expect(host.view.manual).toBe(true);
+    const playerId = "#2";
+    const offer = await (await host.request("manual-offer", { playerId })).json();
+    expect((await (await host.request("manual-offer", { playerId })).json()).attempt).toBe(offer.attempt);
+    expect((await visitor.request("manual-offer", { playerId })).status).toBe(404);
+    const accept = () => asGuest("manual-accept", { invite: offer, reconnectSecret: "3".repeat(64) }).then(r => r.json());
+    const first = await accept();
+    token = first.key;
+    expect(await (await asGuest("manual-status")).json()).toEqual({ reply: first.reply });
+    expect((await asGuest("state")).status).toBe(404);
+    await asGuest("close", {});
+    expect((await asGuest("manual-status")).status).toBe(404);
+    const second = await accept();
+    token = second.key;
+    await host.refresh();
+    expect(host.view.room?.members[1].joins).toBe(0);
+    expect((await host.request("manual-reply", { playerId, reply: second.reply })).status).toBe(200);
+    let result = await (await asGuest("manual-status")).json();
+    for (let i = 0; !result.view && i < 100; i++) {
+      await Bun.sleep(20);
+      result = await (await asGuest("manual-status")).json();
+    }
+    expect(result.view.state.playerId).toBe(playerId);
+    expect(result.view.invites).toBeUndefined();
+    expect((await asGuest("manual-reply", { playerId, reply: second.reply })).status).toBe(403);
+  } finally {
+    if (token) await asGuest("close", {});
+    await host.close();
+  }
+}, 20_000);

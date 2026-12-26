@@ -10,6 +10,7 @@ export interface TableView {
   state: PlayerState;
   room?: RoomState;
   rules: Pick<Board, "stationRules" | "endgame">;
+  manual?: boolean;
   invites?: [string, SeatInvite][];
   connected: boolean;
 }

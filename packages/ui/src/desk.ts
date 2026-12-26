@@ -47,7 +47,7 @@ function routeLabel(r: Route) {
 /** Pending and full-turn decisions share the same personalized state in all modes. */
 function turn(v: TableView, d: Draft) {
   const s = v.state;
-  if (!v.connected) return `<h3>${t("Connection lost")}</h3>${button("rejoin", t("Rejoin table"))}`;
+  if (!v.connected) return `<h3>${t("Connection lost")}</h3>${v.manual ? button("guest", t("Paste a fresh invitation")) : button("rejoin", t("Rejoin table"))}`;
   if (s.phase === "finished") return button("standings", t("View final standings"));
   if (s.phase === "scoring") {
     if (!s.pendingStationPlayers.includes(s.playerId)) return `<h3>${t("Waiting for station choices")}</h3>`;
@@ -103,6 +103,20 @@ function roster(v: TableView) {
       return practice ? `<button class="roster" data-view-seat="${esc(p.id)}" aria-pressed="${p.id === s.playerId}">${row}</button>` : `<div class="roster">${row}</div>`;
     }).join("")}</section>`;
 }
+function seatInvitations(v: TableView) {
+  if (v.mode !== "host") return "";
+  const buttons: string[] = [];
+  v.state.players.forEach((seat, index) => {
+    if (seat.id === v.state.playerId) return;
+    const name = { player: playerName(seat.id, v) };
+    if (v.manual) buttons.push(button("exchange-" + index, esc(t("Invite {player}", name))));
+    const invite = v.invites?.findIndex(([id]) => id === seat.id) ?? -1;
+    if (invite >= 0) buttons.push(button("copy-" + invite, esc(t("Copy invite for {player}", name))));
+    else buttons.push(button("reinvite-" + index, esc(t("Replace invite for {player}", name))));
+  });
+  return buttons.length ? `<h3>${t("Seat invitations")}</h3>${buttons.join(" ")}` : "";
+}
+
 /** Render the sidebar from the signed-in seat, using public counts for the other players. */
 export function desk(v: TableView, d: Draft) {
   const s = v.state, me = s.players.find(p => p.id === s.playerId)!;
@@ -120,9 +134,7 @@ export function desk(v: TableView, d: Draft) {
     <h2><i style="background:${liveries[s.players.findIndex(p => p.id === s.playerId)]}"></i>${esc(playerName(s.playerId, v))}</h2></div><div class="pieces"><b>${esc(me.trains)}</b><span>${t("trains left")}</span></div></div>
     <div class="seat-stats"><span>${count(routePoints, "1 track point", "{n} track points")}</span><span>${count(stationsLeft, "1 station left", "{n} stations left")}</span></div>
     ${roster(v)}${construction(v, d)}${decision ? `<section class="desk-body">${decision}</section>` : ""}
-    <footer class="table-tools">${v.invites?.length ? `<h3>${t("Seat invitations")}</h3>${v.invites.map(([id], i) => button("copy-" + i, esc(t("Copy invite for {player}", { player: playerName(id, v) })))).join(" ")}` : ""}
-    ${v.mode === "host" ? s.players.flatMap((p, i) => p.id === s.playerId || v.invites?.some(([id]) => id === p.id) ? [] :
-      [button("reinvite-" + i, esc(t("Replace invite for {player}", { player: playerName(p.id, v) })))]).join(" ") : ""}
+    <footer class="table-tools">${seatInvitations(v)}
     ${button("leave", v.mode === "host" ? t("End hosted game") : t("Leave table"))}</footer>`;
 }
 export function lobby(canRejoin = false) {

@@ -1,5 +1,5 @@
 import { count, localizeError, placeName, playerName, t } from "./i18n";
-import type { GameAction, Receipt } from "@railway-winds/connection";
+import type { GameAction, ManualOffer, ManualReply, Receipt } from "@railway-winds/connection";
 import { profileName } from "@railway-winds/connection/room";
 import type { TrainCard } from "@railway-winds/game-engine";
 import { available, esc, routeName, suggest, suitOf, suits, title, trainArt } from "./cards";
@@ -24,6 +24,8 @@ const notice = document.querySelector<HTMLElement>("#notice")!, board = document
 const dialog = document.querySelector<HTMLDialogElement>("#setup")!, form = document.querySelector<HTMLFormElement>("#setup-form")!;
 const training = location.pathname === "/playground", storage = "railway-session-" + (training ? "practice" : "game");
 let key = sessionStorage.getItem(storage) ?? "";
+const waitingStorage = storage + "-manual";
+let waitingKey = sessionStorage.getItem(waitingStorage) ?? "";
 const profileKey = "railway-display-name";
 let view: TableView | undefined;
 let draft = blank();
@@ -196,7 +198,7 @@ async function open(input: Record<string, unknown>) {
   if (scene === "endgame") tell(() => t("Play the two final turns, then decide which track to borrow at Paris."));
   if (view?.mode === "guest") tell(() => t("You joined the room."));
   if (view?.mode === "host") {
-    tell(() => t("Your table is open. Copy each private invitation below."));
+    tell(() => t(result.view.manual ? "Your table is open. Choose a seat to invite a player." : "Your table is open. Copy each private invitation below."));
   }
 }
 function cardMessage(card?: TrainCard) { return card ? title(suitOf(card)) : t("Train card"); }
@@ -263,20 +265,74 @@ async function run(work: () => Promise<void>) {
 }
 /** Keep the accepting browser's independent credential across retries and local server restarts. */
 async function reconnectSecret(invite: unknown) {
-  if (!invite || typeof invite !== "object" || !("seatSecret" in invite) || typeof invite.seatSecret !== "string" ||
-    !/^[a-f0-9]{64}$/.test(invite.seatSecret) || !("hostPublicKey" in invite) || typeof invite.hostPublicKey !== "string" ||
+  if (!invite || typeof invite !== "object" || !("hostPublicKey" in invite) || typeof invite.hostPublicKey !== "string" ||
     !/^[a-f0-9]{64}$/.test(invite.hostPublicKey)) throw new Error("Invalid seat invite.");
-  const fingerprint = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(invite.hostPublicKey + invite.seatSecret));
+  const manual = "type" in invite && invite.type === "railway-offer-v1";
+  const seat = manual && "seatId" in invite ? invite.seatId : "seatSecret" in invite ? invite.seatSecret : undefined;
+  if (typeof seat !== "string" || !/^[a-f0-9]{64}$/.test(seat)) throw new Error("Invalid seat invite.");
+  const scope = (manual ? "manual:" : "") + invite.hostPublicKey + seat;
+  const fingerprint = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(scope));
   const hex = (bytes: Uint8Array) => Array.from(bytes, n => n.toString(16).padStart(2, "0")).join("");
   const key = "railway-reconnect-" + hex(new Uint8Array(fingerprint));
   return navigator.locks.request(key, () => {
     const saved = localStorage.getItem(key);
     if (saved) return saved;
+    if (manual && "returning" in invite && invite.returning) {
+      throw new Error("Use the browser that accepted this seat or ask the host to replace its invitation.");
+    }
     const secret = hex(crypto.getRandomValues(new Uint8Array(32)));
     localStorage.setItem(key, secret);
     return secret;
   });
 }
+function showExchange(title: string, instructions: string, value: unknown, playerId?: string) {
+  form.dataset.mode = playerId === undefined ? "waiting" : "reply";
+  form.dataset.player = playerId ?? "";
+  form.innerHTML = `<h2 id="setup-heading">${esc(title)}</h2><p>${esc(instructions)}</p>
+    <label class="field">${playerId === undefined ? t("Your reply") : t("Private seat invitation")}<textarea name="outgoing" rows="3" readonly></textarea></label>
+    <button type="button" class="action" data-do="copy-exchange">${t("Copy")}</button>
+    ${playerId === undefined ? "" : `<label class="field">${t("Reply from your guest")}<textarea name="reply" maxlength="120000" rows="3" required></textarea></label>`}
+    <p role="alert"></p><div class="action-row">${playerId === undefined ? "" : `<button class="primary" type="submit">${t("Connect guest")}</button>`}
+    <button class="action" type="button" data-do="cancel">${playerId === undefined ? t("Cancel") : t("Close")}</button></div>`;
+  form.querySelector<HTMLTextAreaElement>('[name="outgoing"]')!.value = JSON.stringify(value);
+  if (!dialog.open) dialog.showModal();
+}
+
+function showWaiting(reply: ManualReply) {
+  showExchange(t("Send your reply"), t("Send this reply privately to your host. Keep the table open while they paste it."), reply);
+}
+
+function clearWaiting() {
+  waitingKey = "";
+  sessionStorage.removeItem(waitingStorage);
+}
+
+async function checkWaiting() {
+  const token = waitingKey;
+  try {
+    const result = await request<{ reply: ManualReply } | { view: TableView }>("manual-status", undefined, token);
+    if (token !== waitingKey || busy) return;
+    if ("reply" in result) {
+      if (!dialog.open) showWaiting(result.reply);
+      return;
+    }
+    const old = key;
+    key = token;
+    sessionStorage.setItem(storage, key);
+    clearWaiting();
+    sessionStorage.removeItem(lastGuestSeat);
+    if (dialog.open) dialog.close();
+    update(result.view);
+    tell(() => t("You joined the room."));
+    if (old && old !== key) await request("close", {}, old).catch(() => {});
+  } catch (error) {
+    if (token !== waitingKey || busy || (error as { status?: number }).status !== 404) return;
+    clearWaiting();
+    if (dialog.open) dialog.close();
+    tell(() => t("The exchange ended. Ask the host for a fresh invitation."), true);
+  }
+}
+
 /** Ask for the seats and relay, a private invitation, or confirmation before closing a table. */
 function showSetup(mode: "host" | "guest" | "leave" | "profile") {
   form.dataset.mode = mode;
@@ -293,21 +349,28 @@ function showSetup(mode: "host" | "guest" | "leave" | "profile") {
   const fields = mode === "host" ? `<label class="field">${t("Players, including you")}<select name="playerCount">
       ${hostPlayerCounts.map(n => `<option>${n}</option>`).join("")}</select></label>
     <p>${t("You take seat #1. Send one private invitation to each friend in turn order.")}</p>
-    <label class="field">${t("Nostr relay")}<select name="relay">
+    <label class="field">${t("Signaling")}<select name="relay"><option value="manual">${t("Manual exchange")}</option>
       ${publicRelays.map(url => `<option>${url}</option>`).join("")}<option value="custom">${t("Custom relay…")}</option></select></label>
     <label class="field" hidden>${t("Relay address")}<input name="customRelay" type="url" required disabled placeholder="wss://relay.example"></label>
-    <p>${t("The relay helps guests connect. Its address is included in every invitation.")}
+    <p data-relay-hint hidden>${t("The relay helps guests connect. Its address is included in every invitation.")}
       <a href="https://nostr.watch/" target="_blank" rel="noopener noreferrer">${t("Find a relay on nostr.watch")}</a></p>` :
-    mode === "guest" ? `<label class="field">${t("Private seat invitation")}<textarea name="invite" required rows="5" placeholder="${t("Paste the invitation from your host")}"></textarea></label>` :
+    mode === "guest" ? `<label class="field">${t("Private seat invitation")}<textarea name="invite" required maxlength="120000" rows="5" placeholder="${t("Paste the invitation from your host")}"></textarea></label>` :
       `<p>${view?.mode === "host" ? t("Ending this game disconnects the invited players.") : t("This closes the table on this machine.")}</p>`;
   const label = t(mode === "host" ? "Host a table" : mode === "guest" ? "Join a table" : view?.mode === "host" ? "End hosted game" : "Leave table");
-  form.innerHTML = `<h2 id="setup-heading">${label}</h2>${fields}<p role="alert"></p><div class="action-row"><button class="primary" type="submit">${label}</button><button type="button" class="action" data-do="cancel">${t("Cancel")}</button></div>`;
+  form.innerHTML = `<h2 id="setup-heading">${label}</h2>${fields}<p role="alert"></p><div class="action-row"><button class="primary" type="submit">${mode === "guest" ? t("Accept invitation") : label}</button><button type="button" class="action" data-do="cancel">${t("Cancel")}</button></div>`;
   dialog.showModal();
 }
+dialog.addEventListener("cancel", event => {
+  if (busy || waitingKey) {
+    event.preventDefault();
+    if (!busy) void run(() => command("cancel", form));
+  }
+});
 form.addEventListener("change", event => {
   const picker = event.target;
   if (!(picker instanceof HTMLSelectElement) || picker.name !== "relay") return;
   const input = form.querySelector<HTMLInputElement>('[name="customRelay"]')!;
+  form.querySelector<HTMLElement>("[data-relay-hint]")!.hidden = picker.value === "manual";
   input.disabled = picker.value !== "custom";
   input.closest("label")!.hidden = input.disabled;
   if (!input.disabled) input.focus();
@@ -317,6 +380,7 @@ form.addEventListener("invalid", event => {
   const field = event.target;
   if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return;
   if (field.name === "customRelay") field.setCustomValidity(t("Enter a WebSocket relay URL."));
+  else if (field.name === "reply") field.setCustomValidity(t("Paste the complete reply from your guest."));
   else if (field.validity.valueMissing) field.setCustomValidity(t("Paste your invitation."));
 }, true);
 form.addEventListener("input", event => {
@@ -345,7 +409,15 @@ form.onsubmit = e => {
       return;
     }
     const feedback = form.querySelector<HTMLElement>("[role=alert]")!;
-    if (mode !== "leave") feedback.textContent = t("Connecting to the signaling relay…");
+    if (mode === "waiting") return;
+    if (mode === "reply") {
+      let reply;
+      try { reply = JSON.parse(String(data.get("reply"))); } catch { throw new Error("Paste the complete reply from your guest."); }
+      await request("manual-reply", { playerId: form.dataset.player, reply });
+      dialog.close();
+      tell(() => t("Reply accepted. Connecting to the guest…"));
+      return;
+    }
     if (mode === "leave") {
       await request("close", {});
       forget();
@@ -355,11 +427,23 @@ form.onsubmit = e => {
     if (mode === "host") {
       const relay = data.get("relay");
       const relayUrl = relay === "custom" ? String(data.get("customRelay")).trim() : relay;
-      await open({ mode, playerCount: Number(data.get("playerCount")), relayUrl });
+      feedback.textContent = relay === "manual" ? t("Opening table…") : t("Connecting to the signaling relay…");
+      await open({ mode, playerCount: Number(data.get("playerCount")), relayUrl: relay === "manual" ? undefined : relayUrl });
     } else {
       let invite;
       try { invite = JSON.parse(String(data.get("invite"))); } catch { throw new Error("Paste the complete JSON invitation from your host."); }
       const secret = await reconnectSecret(invite);
+      if (invite.type === "railway-offer-v1") {
+        feedback.textContent = t("Preparing your reply…");
+        const result = await request<{ key: string; reply: ManualReply }>("manual-accept", {
+          invite, reconnectSecret: secret, displayName: localStorage.getItem(profileKey) ?? "",
+        });
+        waitingKey = result.key;
+        sessionStorage.setItem(waitingStorage, waitingKey);
+        showWaiting(result.reply);
+        return;
+      }
+      feedback.textContent = t("Connecting to the signaling relay…");
       await open({ mode: "guest", invite, reconnectSecret: secret });
       sessionStorage.setItem(lastGuestSeat, JSON.stringify({
         relayUrl: invite.relayUrl, hostPublicKey: invite.hostPublicKey, reconnectSecret: secret,
@@ -369,7 +453,17 @@ form.onsubmit = e => {
 };
 /** Map UI commands to the connection layer's typed actions. */
 async function command(name: string, el: HTMLElement) {
+  if (name === "copy-exchange") {
+    const box = form.querySelector<HTMLTextAreaElement>('[name="outgoing"]')!;
+    try { await navigator.clipboard.writeText(box.value); form.querySelector("[role=alert]")!.textContent = t("Copied."); }
+    catch { box.focus(); box.select(); }
+    return;
+  }
   if (name === "cancel") {
+    if (waitingKey) {
+      await request("close", {}, waitingKey).catch(error => { if (error.status !== 404) throw error; });
+      clearWaiting();
+    }
     dialog.close();
     return;
   }
@@ -402,6 +496,15 @@ async function command(name: string, el: HTMLElement) {
   }
   if (name === "restart") {
     await open({ mode: "playground", scene: view.scene, unlimitedCards: view.unlimitedCards });
+    return;
+  }
+  if (name.startsWith("exchange-") && view.manual && view.mode === "host") {
+    const player = s.players[Number(name.slice("exchange-".length))];
+    const offer = await request<ManualOffer>("manual-offer", { playerId: player.id });
+    const time = new Date(offer.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    showExchange(t("Invite {player}", { player: playerName(player.id, view) }), offer.returning
+      ? t("Send this invitation to the returning player. Paste their reply below by {time}.", { time })
+      : t("Send this invitation privately to this player. Paste their reply below by {time}.", { time }), offer, player.id);
     return;
   }
   if (name.startsWith("reinvite-") && view.mode === "host") {
@@ -555,8 +658,15 @@ export async function startTable() {
       }
     } else render();
   }
+  if (waitingKey) await checkWaiting();
   setInterval(async () => {
-    if (polling || busy || !view || !["host", "guest"].includes(view.mode)) return;
+    if (polling || busy) return;
+    if (waitingKey) {
+      polling = true;
+      try { await checkWaiting(); } finally { polling = false; }
+      return;
+    }
+    if (!view || !["host", "guest"].includes(view.mode)) return;
     polling = true;
     const token = key;
     try {
