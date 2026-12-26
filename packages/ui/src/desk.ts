@@ -15,6 +15,8 @@ export interface Draft {
   tickets: Set<string>;
   ticketView: TicketView;
   loans: Map<string, string>;
+  /** Clicked track awaiting a choice between stations at its two endpoints. */
+  loanTrack?: string;
 }
 export const blank = (): Draft => ({ target: "", payment: new Set(), tickets: new Set(), ticketView: freshTicketView(), loans: new Map() });
 export const routes = europeMap.routes;
@@ -49,8 +51,15 @@ function turn(v: TableView, d: Draft) {
   if (s.phase === "scoring") {
     if (!s.pendingStationPlayers.includes(s.playerId)) return "<h3>Waiting for station choices</h3>";
     const cities = [...new Set(s.stationOptions.map(o => o.cityName))];
-    return `<h3>Use your stations</h3><p>Borrow one adjacent track per station for your objectives.</p>${cities.map(city =>
-      `<label class="field">${esc(city)}<select data-loan="${esc(city)}"><option value="">Skip this station</option>${s.stationOptions.filter(o => o.cityName === city).map(o => option(o.routeId, routeName(routeFor(o.routeId)!), d.loans.get(city) ?? "")).join("")}</select></label>`).join("")}${button("loans", "Confirm station choices", false, true)}`;
+    const route = d.loanTrack && routeFor(d.loanTrack);
+    const chooseEnd = route ? `<fieldset class="loan-stations"><legend>Which station should borrow ${esc(routeName(route))}?</legend>
+      ${s.stationOptions.filter(o => o.routeId === route.id).map(o =>
+        `<button class="action" data-loan-city="${esc(o.cityName)}">${esc(o.cityName)}</button>`).join(" ")} ${button("cancel-loan-track", "Cancel")}</fieldset>` : "";
+    return `<h3>Use your stations</h3><p>Click a highlighted connection to borrow it, then confirm your choices.</p>${chooseEnd}${cities.map(city =>
+      `<label class="field">${esc(city)}<select data-loan="${esc(city)}"><option value="">Skip this station</option>${s.stationOptions.filter(o => o.cityName === city).map(o => {
+        const owner = s.claimedRoutes.find(claim => claim.routeId === o.routeId)!.playerId;
+        return option(o.routeId, routeName(routeFor(o.routeId)!) + " · " + owner, d.loans.get(city) ?? "");
+      }).join("")}</select></label>`).join("")}${button("loans", "Confirm station choices", !!route, true)}`;
   }
   const active = s.openingPlayerId ?? s.currentPlayerId;
   if (active !== s.playerId) return `<h3>Waiting for ${esc(active ?? "the table")}</h3><p>You can inspect your tickets and the board.</p>`;

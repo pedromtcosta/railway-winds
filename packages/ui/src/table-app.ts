@@ -8,6 +8,7 @@ import { paintObjectives } from "./objective-overlay";
 import { flyCard, paintPieces, signalTurn, soundControl } from "./table-motion";
 import { clearOverlays, extraPayment, inspectTunnel, showStandings, tunnelError, updateOverlays } from "./table-overlays";
 import { turnCue } from "./turn-events";
+import { paintStationLoans, pickStationTrack } from "./station-loans";
 import type { TableView } from "./session-types";
 import type { Scene } from "./scenes";
 
@@ -56,6 +57,7 @@ function render() {
     else discardView.close();
   }
   paintObjectives(board, view ? highlightedTickets(view.state, draft) : []);
+  paintStationLoans(board, view, draft);
   board.querySelectorAll(".targeted").forEach(el => el.classList.remove("targeted"));
   if (draft.target) board.querySelector(`[data-${draft.task === "route" ? "route" : "city"}="${CSS.escape(draft.target)}"]`)?.classList.add("targeted");
   board.classList.toggle("playable", Boolean(view?.connected && freshTurn(view.state)));
@@ -90,6 +92,11 @@ function update(next: TableView, previous?: TableView, restored?: Draft) {
   if (local) {
     draft.ticketView = local.ticketView;
     draft.tickets = new Set(offerFor(s).filter(c => local.tickets.has(c.id)).map(c => c.id));
+    if (s.phase === "scoring" && s.pendingStationPlayers.includes(s.playerId)) {
+      // Other seats can confirm independently while this seat is still choosing.
+      draft.loans = new Map(s.stationOptions.filter(o => local.loans.get(o.cityName) === o.routeId).map(o => [o.cityName, o.routeId]));
+      draft.loanTrack = s.stationOptions.some(o => o.routeId === local.loanTrack) ? local.loanTrack : undefined;
+    }
   }
   if (sameSeat && !previous.state.hand.offeredObjectives.length && s.hand.offeredObjectives.length) draft.ticketView.open = false;
   paintPieces(s, previous?.state);
@@ -119,7 +126,8 @@ async function switchSeat(playerId: string) {
   const saved = practiceDrafts.get(playerId);
   let restored = saved?.draft;
   if (saved && saved.revision !== next.state.revision) {
-    restored = { ...blank(), ticketView: saved.draft.ticketView, tickets: saved.draft.tickets };
+    restored = { ...blank(), ticketView: saved.draft.ticketView, tickets: saved.draft.tickets,
+      loans: saved.draft.loans, loanTrack: saved.draft.loanTrack };
   }
   tell("");
   document.querySelectorAll(".card-flight").forEach(card => card.remove());
@@ -304,6 +312,7 @@ async function command(name: string, el: HTMLElement) {
     case "claim": return play({ type: "buildRoute", routeId: draft.target, cardIds: [...draft.payment] });
     case "build-station": return play({ type: "buildStation", cityName: draft.target, cardIds: [...draft.payment] });
     case "inspect-tunnel": return inspectTunnel(view, false);
+    case "cancel-loan-track": draft.loanTrack = undefined; return render();
     case "standings": return showStandings(view);
     case "extra": case "decline": return play({ type: "resolveUnderground", extraCardIds: name === "extra" ? extraPayment() : null });
     case "pass": if (s.canPass) return play({ type: "passTurn" }); break;
@@ -320,6 +329,16 @@ document.addEventListener("click", e => {
   if (!view) return;
   if (el.dataset.viewSeat) {
     void run(() => switchSeat(el.dataset.viewSeat!));
+    return;
+  }
+  if (view.state.phase === "scoring") {
+    const city = el.dataset.loanCity ?? el.dataset.city;
+    const track = el.dataset.route ?? el.dataset.trackLine ?? (city && draft.loanTrack);
+    if (track) {
+      pickStationTrack(view, draft, track, city);
+      render();
+      if (el.dataset.loanCity) panel.querySelector<HTMLElement>(`[data-loan="${CSS.escape(city!)}"]`)?.focus({ preventScroll: true });
+    }
     return;
   }
   const suit = el.dataset.suit ?? el.dataset.color;
@@ -374,7 +393,15 @@ document.addEventListener("change", e => {
     const attr = el.dataset.preview ? "data-preview" : "data-ticket";
     document.querySelector<HTMLInputElement>(`[${attr}="${CSS.escape(el.getAttribute(attr)!)}"]`)?.focus();
   }
-  if (el.dataset.loan) draft.loans.set(el.dataset.loan, el.value);
+  if (el.dataset.loan && view) {
+    if (el.value) pickStationTrack(view, draft, el.value, el.dataset.loan);
+    else {
+      draft.loans.delete(el.dataset.loan);
+      draft.loanTrack = undefined;
+    }
+    render();
+    panel.querySelector<HTMLElement>(`[data-loan="${CSS.escape(el.dataset.loan)}"]`)?.focus({ preventScroll: true });
+  }
 });
 discardView.addEventListener("close", () => {
   discardList.replaceChildren();

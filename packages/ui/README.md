@@ -24,6 +24,8 @@ A tunnel claim reveals the available train cards one at a time. Each matching ca
 
 A short train whistle signals your turn. **Sound on/off** controls it along with the construction sound. A three-second notice announces the final round.
 
+At the end of the game, click a highlighted opponent’s connection beside your station to borrow it. If you have stations at both ends, click the station you want to use. You can change or skip a loan before choosing **Confirm station choices**.
+
 After station choices are settled, **Final standings** opens over the board. Expand a player to inspect their score and tickets. **View final standings** reopens the results.
 
 Keep the local Bun processes running. Refreshing the same browser tab restores its session. A guest can also rejoin a running host with their invitation. Ending the hosted game or stopping its Bun process ends the in-memory game. See the [connection guide](../connection/README.md) for STUN and TURN configuration with `RAILWAY_ICE_SERVERS`.

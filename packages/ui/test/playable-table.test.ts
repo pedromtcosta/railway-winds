@@ -11,6 +11,7 @@ import { revealCards, tunnelDecision, turnCue } from "../src/turn-events";
 import { objectiveOverlay } from "../src/objective-overlay";
 import { scoreSheet } from "../src/score-sheet";
 import { europeTracks } from "../src/tracks";
+import { pickStationTrack, stationOptions } from "../src/station-loans";
 import type { TableView } from "../src/session-types";
 
 /** Drive the same JSON API as the browser, preserving a distinct seat token and revision for each tab. */
@@ -380,9 +381,42 @@ test("the endgame playground reaches an actual score sheet with an optional stat
   expect(tab.view.state.phase).toBe("scoring");
   expect(tab.view.state.stationOptions).toHaveLength(0);
   await tab.select("Ada");
-  await tab.play({ type: "chooseStationRoutes", choices: tab.view.state.stationOptions.slice(0, 1) });
+  const d = blank();
+  pickStationTrack(tab.view, d, "dieppe--paris");
+  expect([...d.loans]).toEqual([["Paris", "dieppe--paris"]]);
+  await tab.play({ type: "chooseStationRoutes", choices: [...d.loans].map(([cityName, routeId]) => ({ cityName, routeId })) });
   expect(tab.view.state.scores?.[0].stationChoices).toHaveLength(1);
   expect(tab.view.state.result).toBeDefined();
+});
+
+test("a shared station track needs an endpoint, and only eligible lanes can change the player's choices", async () => {
+  const tab = browser(), d = blank();
+  await tab.open({ mode: "playground", scene: "endgame", unlimitedCards: true });
+  // Ada owns stations at both ends of Jules's first track. Jules builds a second lane beside Paris.
+  await tab.play({ type: "buildStation", cityName: "Dieppe", cardIds: suggest(tab.view.state.hand.trainCards, 2, "grey") });
+  await tab.select("Jules");
+  await tab.play({ type: "buildRoute", routeId: "brussels--paris#2", cardIds: suggest(tab.view.state.hand.trainCards, 2, "red") });
+  expect(stationOptions(tab.view)).toEqual([]);
+  pickStationTrack(tab.view, d, "dieppe--paris");
+  expect(d.loans.size).toBe(0);
+  await tab.select("Ada");
+  pickStationTrack(tab.view, d, "dieppe--paris");
+  expect(d.loanTrack).toBe("dieppe--paris");
+  expect(d.loans.size).toBe(0);
+  expect(desk(tab.view, d)).toContain('data-do="loans" disabled');
+  pickStationTrack(tab.view, d, "dieppe--paris", "Brussels");
+  expect(d.loans.size).toBe(0);
+  pickStationTrack(tab.view, d, "dieppe--paris", "Dieppe");
+  expect(d.loanTrack).toBeUndefined();
+  // The parallel lane with no owner is unavailable. The actual claimed lane is eligible at Paris.
+  pickStationTrack(tab.view, d, "brussels--paris");
+  expect([...d.loans]).toEqual([["Dieppe", "dieppe--paris"]]);
+  pickStationTrack(tab.view, d, "brussels--paris#2");
+  expect(d.loans.get("Paris")).toBe("brussels--paris#2");
+  const choices = [...d.loans].map(([cityName, routeId]) => ({ cityName, routeId }));
+  await tab.play({ type: "chooseStationRoutes", choices });
+  expect(tab.view.state.scores?.find(p => p.playerId === "Ada")?.stationChoices).toEqual(choices);
+  expect(stationOptions(tab.view)).toEqual([]);
 });
 
 test("host and guest browsers join the same table, see private hands, and share remote moves", async () => {
