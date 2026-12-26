@@ -1,0 +1,94 @@
+:root {
+  color-scheme: light;
+  color: #303e36;
+  background: #f8f7f1;
+  font: 14px/1.4 "Avenir Next", Avenir, system-ui, sans-serif;
+  --edge: #d3d3c5;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { max-width: 2000px; min-height: 100vh; margin: 0 auto; }
+button { color: inherit; font: inherit; cursor: pointer; }
+button:focus-visible, a:focus-visible, #board:focus-visible { outline: 2px solid #365e62; outline-offset: 3px; }
+.masthead {
+  height: 54px; padding: 0 clamp(16px, 3vw, 60px); border-bottom: 1px solid var(--edge);
+  display: flex; align-items: center; justify-content: space-between;
+}
+.wordmark { display: flex; align-items: center; gap: 11px; font: 600 25px/1 Georgia, serif; letter-spacing: -1.25px; }
+.wordmark i { font-weight: 400; }
+.brand-mark { width: 35px; height: 35px; }
+.expand, .map-controls {
+  border: 1px solid #c9cbbb; border-radius: 7px; background: #fbfaf4;
+  box-shadow: 0 1px 2px #3c473012;
+}
+.expand { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; font-size: 12px; font-weight: 600; }
+.expand svg, .inventory svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.45; }
+.expand:hover, .map-controls button:hover:enabled { background: #eeeee3; }
+main { padding: 0 clamp(12px, 3vw, 60px) 18px; }
+.board-heading { display: flex; align-items: center; margin: 10px 0 12px; gap: 20px; }
+h1 { margin: 0; font: 400 clamp(42px, 3.7vw, 58px)/1.12 Georgia, "Times New Roman", serif; letter-spacing: -.065em; }
+.inventory, .inventory > span { display: flex; align-items: center; }
+.inventory { margin-left: auto; color: #566358; font-size: 13px; }
+.inventory > span { gap: 4px; }
+.inventory > span + span { margin-left: 15px; padding-left: 15px; border-left: 1px solid var(--edge); }
+.inventory svg { width: 15px; margin-right: 3px; }
+.atlas { border: 1px solid #bfc5b6; border-radius: 9px; overflow: hidden; margin: 0; background: #faf9f1; box-shadow: 0 3px 8px #62664e10; }
+.map-window {
+  position: relative; isolation: isolate; background: #c1d7d6; overflow: hidden;
+  aspect-ratio: 1440 / 790;
+}
+.map-window::after {
+  content: ""; position: absolute; pointer-events: none; inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='115' height='115'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.77' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath fill='%23777668' opacity='.28' filter='url(%23n)' d='M0 0h115v115H0z'/%3E%3C/svg%3E");
+  opacity: .27; mix-blend-mode: multiply;
+}
+#board { display: block; width: 100%; height: 100%; touch-action: none; user-select: none; }
+#board.can-pan { cursor: grab; }
+#board:active.can-pan { cursor: grabbing; }
+.sea { fill: #668c91; font: italic 19px Georgia, serif; letter-spacing: 1.8px; }
+.country { fill: #939879; font: 500 10.6px "Avenir Next", sans-serif; letter-spacing: 3px; text-transform: uppercase; }
+.track-line { stroke: #838677; stroke-width: 1.25; fill: none; }
+.track-line.ferry { stroke: #6e8c90; stroke-dasharray: 2 3; }
+.track-line.underground { stroke: #837e75; stroke-dasharray: 3 1.5; }
+.station > circle { fill: #fdf8e9; stroke: #3c4a40; stroke-width: 1.75; }
+.station > .station-core { fill: #536051; stroke: none; }
+.label-guide { fill: none; stroke: #667063; stroke-width: .85; stroke-dasharray: 1.4 1.8; }
+.city-label { font: bold 15px Georgia, serif; fill: #344138; paint-order: stroke; stroke: #f8f5e6; stroke-width: 3.2px; stroke-linejoin: round; }
+.compass { width: 27px; height: 33px; color: #4d6a63; pointer-events: none; }
+.compass text { font: 600 12px Georgia, serif; fill: currentColor; }
+.map-controls { display: flex; align-items: center; }
+.map-controls button { background: transparent; border: none; border-radius: 5px; height: 33px; min-width: 34px; font: 20px/1 system-ui, sans-serif; }
+.map-controls button:disabled { opacity: .36; cursor: default; }
+.map-controls #zoom-fit { min-width: 50px; font: 600 11px/1 system-ui, sans-serif; letter-spacing: .03em; }
+figcaption, .legend, .legend ul, .legend li { display: flex; align-items: center; }
+figcaption { border-top: 1px solid #bfc5b6; justify-content: space-between; padding: 7px 16px; color: #566052; }
+.legend { gap: 23px; }
+.legend strong { color: #354238; font: 600 15px Georgia, serif; }
+.legend ul { padding: 0 0 0 20px; margin: 0; gap: 21px; list-style: none; border-left: 1px solid var(--edge); }
+.legend li { gap: 7px; font-size: 12px; }
+.legend li svg { width: 28px; height: 14px; }
+.attribution { color: #737b6e; font: italic 12px Georgia, serif; text-decoration-color: #bbbbab; text-underline-offset: 3px; }
+/* Keep the entire board and its key in view on wide, shallow desktop windows. */
+@media (min-width: 900px) {
+  main {
+    --heading-height: clamp(60px, 5vw, 80px);
+    --board-height: calc(100svh - 54px - var(--heading-height) - 58px);
+    width: min(100%, calc(max(880px, var(--board-height) * 1440 / 790) + 2 * clamp(12px, 3vw, 60px)));
+    padding-bottom: 8px; margin-inline: auto;
+  }
+  .board-heading { height: var(--heading-height); margin: 0; }
+}
+@media (max-width: 680px) {
+  .masthead { height: 56px; }
+  .brand-mark { width: 31px; height: 31px; }
+  .wordmark { font-size: 22px; gap: 8px; }
+  .board-heading { margin: 17px 2px 12px; }
+  .inventory { font-size: 11.5px; }
+  .inventory > span + span { margin-left: 8px; padding-left: 8px; }
+  .map-window { aspect-ratio: auto; height: clamp(390px, 62svh, 640px); }
+  figcaption { align-items: start; flex-wrap: wrap; padding: 12px; gap: 10px; }
+  .legend { flex-wrap: wrap; gap: 8px 12px; }
+  .legend ul { padding-left: 0; border: none; flex-wrap: wrap; gap: 7px 12px; }
+  .legend li { font-size: 11px; gap: 3px; }
+  .legend li svg { width: 24px; }
+}

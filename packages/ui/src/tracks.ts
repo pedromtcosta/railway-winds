@@ -1,0 +1,101 @@
+import type { Route } from "@railway-winds/game-engine";
+import { cities, type Point } from "./europe";
+
+/** Dimensions in board units. Every route, including tunnels and ferries, uses the same slot. */
+export const slot = { length: 22, width: 10 };
+const stationMargin = 12;
+const minimumGap = 3.5;
+const lanePitch = 15;
+const steps = 128;
+const stations = new Map(cities.map(city => [city.name, city]));
+
+/** Cartographic bends relative to the line from the alphabetically first city to the second. */
+const bends: Record<string, number> = {
+  "Berlin/Danzig": -15, "Edinburgh/London": -16, "Amsterdam/London": 26, "Palermo/Smyrna": 76, "Brindisi/Palermo": -10,
+  "Marseille/Rome": 28, "Copenhagen/Essen": -40, "Petrograd/Stockholm": -22,
+  "Brest/Pamplona": -30, "Erzurum/Sevastopol": 24, "Palermo/Rome": 14, "Petrograd/Riga": -15,
+};
+
+/** A train slot's center and tangent direction in degrees. */
+export interface Space extends Point { angle: number }
+
+/** A railway lane, its station connectors, curve and individual train spaces. */
+export type Track = ReturnType<typeof layTracks>[number];
+
+/** Position on a quadratic Bézier at parameter t. */
+export function pointOnCurve(start: Point, control: Point, end: Point, t: number): Point {
+  const u = 1 - t;
+  return {
+    x: u * u * start.x + 2 * u * t * control.x + t * t * end.x,
+    y: u * u * start.y + 2 * u * t * control.y + t * t * end.y,
+  };
+}
+
+/** Measure the quadratic curve as short chords, then interpolate by travelled distance along them. */
+function measure(start: Point, control: Point, end: Point) {
+  const samples = [0];
+  let previous = start;
+  for (let i = 1; i <= steps; i++) {
+    const point = pointOnCurve(start, control, end, i / steps);
+    samples.push(samples[i - 1] + Math.hypot(point.x - previous.x, point.y - previous.y));
+    previous = point;
+  }
+  return {
+    length: samples[steps],
+    /** Place a space at a measured distance and orient it along the exact tangent. */
+    spaceAt(distance: number): Space {
+      const i = samples.findIndex(length => length >= distance);
+      const fraction = (distance - samples[i - 1]) / (samples[i] - samples[i - 1]);
+      const t = (i - 1 + fraction) / steps;
+      const dx = (1 - t) * (control.x - start.x) + t * (end.x - control.x);
+      const dy = (1 - t) * (control.y - start.y) + t * (end.y - control.y);
+      return { ...pointOnCurve(start, control, end, t), angle: Math.atan2(dy, dx) * 180 / Math.PI };
+    },
+  };
+}
+
+/** Lay separate lanes between identical endpoints and divide the free length into equal gaps on each lane. */
+export function layTracks(routes: readonly Route[]) {
+  const groups = new Map<string, Route[]>();
+  for (const route of routes) {
+    const key = route.endpoints.map(city => city.name).sort().join("/");
+    const group = groups.get(key) ?? [];
+    group.push(route);
+    groups.set(key, group);
+  }
+  return [...groups].flatMap(([key, group]) => {
+    const [a, b] = key.split("/").map(name => stations.get(name)!);
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const chord = Math.hypot(dx, dy);
+    const normal = { x: -dy / chord, y: dx / chord };
+    /** Offset a point perpendicular to the line joining the cities. */
+    const offset = (p: Point, n: number) => ({ x: p.x + normal.x * n, y: p.y + normal.y * n });
+    // Parallel lanes fan out from each marker before the first train space.
+    const lead = group.length > 1 ? 10 : 0;
+    const first = { x: a.x + lead * dx / chord, y: a.y + lead * dy / chord };
+    const last = { x: b.x - lead * dx / chord, y: b.y - lead * dy / chord };
+    const margin = stationMargin - lead;
+    const middle = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    let bend = bends[key] ?? chord * 0.045;
+    let control = offset(middle, bend);
+    let curve = measure(first, control, last);
+    // Tight geographic pairs need a longer arc to fit their printed number of spaces.
+    const longest = Math.max(...group.map(route => route.length));
+    const needed = 2 * margin + longest * slot.length + (longest + 1) * minimumGap;
+    while (curve.length < needed) {
+      bend += Math.sign(bend || 1) * 4;
+      control = offset(middle, bend);
+      curve = measure(first, control, last);
+    }
+    return group.map((route, index) => {
+      const lane = (index - (group.length - 1) / 2) * lanePitch;
+      const start = offset(first, lane), mid = offset(control, lane), end = offset(last, lane);
+      const gap = (curve.length - 2 * margin - route.length * slot.length) / (route.length + 1);
+      const spaces = Array.from({ length: route.length }, (_, i) => {
+        const space = curve.spaceAt(margin + gap + slot.length / 2 + i * (slot.length + gap));
+        return { ...space, ...offset(space, lane) };
+      });
+      return { route, from: a, start, control: mid, end, to: b, spaces };
+    });
+  });
+}
