@@ -1,3 +1,4 @@
+import "./desktop-table.css";
 import { startTable } from "./table-app";
 import { europeMap } from "@railway-winds/game-engine/maps";
 import { drawBoard, spaceSymbol } from "./board";

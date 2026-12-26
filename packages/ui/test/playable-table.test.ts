@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
+import { createEuropeTrainCards } from "@railway-winds/game-engine";
 import type { GameAction, Receipt, SeatInvite } from "@railway-winds/connection";
 import { localRelay } from "../../connection/test/loopback";
 import { tableApi } from "../server/sessions";
-import { blank, desk, highlightedTickets, market, routes } from "../src/desk";
-import { esc, suggest, suits } from "../src/cards";
+import { blank, desk, hand, highlightedTickets, routes } from "../src/desk";
+import { discardContents, market } from "../src/card-display";
+import { esc, suggest, suitOf, suits } from "../src/cards";
 import { objectiveOverlay } from "../src/objective-overlay";
 import type { TableView } from "../src/session-types";
 
@@ -138,25 +140,62 @@ test("ticket selections match the map ink, and an owned preview is independent o
   const shared = objectiveOverlay([marks[0], { ...marks[1], card: first }]);
   expect(shared).toContain('r="13.5"');
   // Switching the private map preview never changes which tickets will be kept.
-  d.tab = "tickets";
   for (const owned of s.hand.objectives) {
     d.previewTicket = owned.id;
     expect(highlightedTickets(s, d).map(h => h.card.id)).toEqual([owned.id]);
   }
   d.previewTicket = undefined;
-  expect(objectiveOverlay(highlightedTickets(s, d))).toBe("");
+  expect(highlightedTickets(s, d)).toEqual([marks[1]]);
   expect(d.tickets).toEqual(new Set([second.id]));
 });
 
-test("the market locomotive and the locomotive in hand carry all eight train colors", async () => {
-  // The market reset scenario deals a wild to Ada and shows two more face up.
+test("each hand suit uses the same illustrated color as its market card, including striped locomotives", async () => {
+  // Give the renderer one market sample of each suit and the full supply in hand.
   const tab = browser();
   await tab.open({ mode: "playground", scene: "market" });
+  const cards = createEuropeTrainCards();
+  const samples = [...new Map(cards.map(c => [suitOf(c), c])).values()];
+  const state = { ...tab.view.state, hand: { ...tab.view.state.hand, trainCards: cards }, visibleTrainCards: samples };
+  const held = hand({ ...tab.view, state }, blank());
+  const row = market(state, true, true);
   for (const [suit, color] of Object.entries(suits)) {
     if (suit !== "locomotive") expect(suits.locomotive).toContain(color);
+    const sample = samples.find(c => suitOf(c) === suit)!;
+    expect(held).toContain(`class="train-face hand-card" data-suit="${suit}" style="--card:${color}"`);
+    expect(row).toContain(`class="train-face market-face" data-buy="${sample.id}" style="--card:${color}"`);
   }
-  expect(market(tab.view.state, true)).toContain(suits.locomotive);
-  expect(desk(tab.view, blank())).toContain(suits.locomotive);
+  expect(held.match(/class="train-face hand-card"/g)).toHaveLength(9);
+});
+
+test("the persistent build controls follow the selected track, payment, and acting seat", async () => {
+  // A ferry needs its locomotive even when the total card count is already correct.
+  const tab = browser(), d = blank();
+  await tab.open({ mode: "playground", scene: "ferry" });
+  const buttons = () => desk(tab.view, d);
+  const enabled = (action: string) => buttons().includes(`data-do="${action}" >`);
+  expect(enabled("claim")).toBe(false);
+  expect(enabled("build-station")).toBe(false);
+  const cards = tab.view.state.hand.trainCards;
+  d.task = "route";
+  d.target = "dieppe--london";
+  d.payment = new Set(cards.filter(c => c.type === "colored").map(c => c.id));
+  expect(enabled("claim")).toBe(false);
+  d.payment = new Set(cards.filter(c => c.type === "locomotive").map(c => c.id));
+  expect(enabled("claim")).toBe(true);
+  expect(enabled("build-station")).toBe(false);
+  expect(hand(tab.view, d)).toContain("Locomotive, 2 owned, 2 selected");
+  expect(hand(tab.view, d).match(/data-suit="locomotive"/g)).toHaveLength(1);
+  await tab.play({ type: "buildRoute", routeId: d.target, cardIds: [...d.payment] });
+  expect(enabled("claim")).toBe(false);
+  // The next seat may select a different track or an empty city, but never the occupied track.
+  await tab.select("Jules");
+  d.payment = new Set(tab.view.state.hand.trainCards.slice(0, 2).map(c => c.id));
+  expect(enabled("claim")).toBe(false);
+  d.task = "station";
+  d.target = "Paris";
+  d.payment = new Set(tab.view.state.hand.trainCards.slice(0, 1).map(c => c.id));
+  expect(enabled("build-station")).toBe(true);
+  expect(enabled("claim")).toBe(false);
 });
 
 test("playground rehearses market resets, discard recycling and forced-pass scoring with legal moves", async () => {
@@ -168,10 +207,17 @@ test("playground rehearses market resets, discard recycling and forced-pass scor
   await tab.close();
   await tab.open({ mode: "playground", scene: "recycle" });
   expect(tab.view.state.trainDeck.drawCount).toBe(1);
+  // The public inspection shows actual paid cards from the top down until the pile recycles.
+  const contents = discardContents(tab.view.state);
+  expect(contents).toContain(">Black<");
+  expect(contents.indexOf(">Black<")).toBeLessThan(contents.indexOf(">Pink<"));
+  expect(tab.view.state.discardedTrainCards).toHaveLength(2);
   const digest = tab.view.state.trainDeck.lastShuffleHash;
   await tab.play({ type: "drawTrainCard" });
   await tab.play({ type: "drawTrainCard" });
   expect(tab.view.state.trainDeck.lastShuffleHash).not.toBe(digest);
+  expect(tab.view.state.discardedTrainCards).toHaveLength(0);
+  expect(discardContents(tab.view.state)).toContain("empty");
   await tab.close();
   await tab.open({ mode: "playground", scene: "blocked" });
   for (const id of ["Ada", "Jules"]) {
@@ -258,6 +304,12 @@ test("host and guest browsers join the same table, see private hands, and share 
     await guest.play({ type: "keepObjectives", ids: [guest.view.state.hand.offeredObjectives[0].id] });
     await received(host, 6);
     expect(host.view.state.players[1].objectives).toBe(3);
+    // Both seats can inspect a public payment after the host builds a station.
+    const card = host.view.state.hand.trainCards[0];
+    await host.play({ type: "buildStation", cityName: "Paris", cardIds: [card.id] });
+    await received(guest, 7);
+    expect(guest.view.state.discardedTrainCards).toEqual([card]);
+    expect(guest.view.state.discardedTrainCards).toEqual(host.view.state.discardedTrainCards);
   } finally {
     await guest.close().catch(() => { });
     await host.close().catch(() => { });

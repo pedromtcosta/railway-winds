@@ -5,8 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f8f6ef">
   <title>Europe · Railway Winds</title>
-  <link rel="stylesheet" href="./src/style.css">
-  <link rel="stylesheet" href="./src/table.css">
 </head>
 <body>
   <header class="masthead">
@@ -41,6 +39,7 @@
       </div>
     </div>
     <div class="table-layout">
+    <section id="market" aria-label="Card market" hidden></section>
     <div class="board-column">
     <figure class="atlas">
       <div class="map-window">
@@ -62,12 +61,16 @@
         <a class="attribution" href="https://www.naturalearthdata.com/">Natural Earth</a>
       </figcaption>
     </figure>
-    <section id="market" aria-label="Card market" hidden></section>
+    <section id="hand" aria-label="Your hand" hidden></section>
     </div>
     <aside id="desk" aria-label="Player desk"></aside>
     </div>
     <div id="notice" role="status" aria-live="polite"></div>
     <dialog id="setup"><form id="setup-form"></form></dialog>
+    <dialog id="discard-view" aria-labelledby="discard-heading">
+      <header><h2 id="discard-heading">Discard pile</h2><form method="dialog"><button class="action">Close</button></form></header>
+      <div id="discard-contents"></div>
+    </dialog>
   </main>
   <script type="module" src="./src/main.ts"></script>
 </body>

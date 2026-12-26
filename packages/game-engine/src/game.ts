@@ -190,6 +190,8 @@ export class Game implements GameState {
 
   /** Train pile counts and the hash from the most recent shuffle. */
   get trainDeck() { return this.#trains.state; }
+  /** Public train cards currently in the discard pile, newest last. */
+  get discardedTrainCards() { return this.#trains.discardedCards; }
   /** Objective pile counts and the hash of the initial ticket shuffle. */
   get objectiveDeck() { return this.#objectives.state; }
   /** Snapshot of the train cards currently available to purchase, in slot order. */

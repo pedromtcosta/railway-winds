@@ -48,8 +48,8 @@ export function paintPieces(state?: PlayerState, previous?: PlayerState) {
       const carriage = document.createElementNS(ns, "g");
       carriage.setAttribute("class", "carriage" + (fresh ? " arrive" : ""));
       carriage.style.setProperty("--delay", index * 85 + "ms");
-      carriage.innerHTML = `<title>${esc(owner)}</title><rect x="-10" y="-4.3" width="20" height="8.6" rx="2" fill="${color(owner)}" stroke="#35423a" stroke-width="1"/>
-        <path d="M-6 -1h3m2 0h3m2 0h3" stroke="#fff9e7" stroke-width="2.2"/><path d="M-7 4.5h3m8 0h3" stroke="#364139" stroke-width="2"/>`;
+      carriage.innerHTML = `<title>${esc(owner)}</title><g transform="scale(1.15)"><rect x="-10" y="-4.3" width="20" height="8.6" rx="2" fill="${color(owner)}" stroke="#35423a" stroke-width="1"/>
+        <path d="M-6 -1h3m2 0h3m2 0h3" stroke="#fff9e7" stroke-width="2.2"/><path d="M-7 4.5h3m8 0h3" stroke="#364139" stroke-width="2"/></g>`;
       space.append(carriage);
     });
     if (fresh) {
@@ -84,7 +84,7 @@ export function paintPieces(state?: PlayerState, previous?: PlayerState) {
     const fresh = previous && !previous.stations.some(s => s.city.name === g.dataset.city);
     const group = document.createElementNS(ns, "g");
     group.setAttribute("class", "station-house");
-    group.setAttribute("transform", `translate(${c.getAttribute("cx")} ${c.getAttribute("cy")})`);
+    group.setAttribute("transform", `translate(${c.getAttribute("cx")} ${c.getAttribute("cy")}) scale(1.25)`);
     group.innerHTML = `<title>${esc(owner)} station</title><g class="${fresh ? "arrive" : ""}"><path d="M-6 0 0-6 6 0v5H-6Z" fill="${color(owner)}" stroke="#fff6dc" stroke-width="1.2"/><path d="M-1.3 5V1h2.6v4" fill="#34483f"/></g>`;
     g.append(group);
   });

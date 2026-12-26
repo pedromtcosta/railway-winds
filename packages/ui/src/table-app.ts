@@ -1,13 +1,17 @@
 import type { GameAction, Receipt } from "@railway-winds/connection";
 import type { TrainCard } from "@railway-winds/game-engine";
 import { available, esc, routeName, suggest, suitOf, suits, title, trainArt, type Suit } from "./cards";
-import { blank, desk, freshTurn, highlightedTickets, lobby, market, routeFor, routes, stationCost, type Draft } from "./desk";
+import { blank, desk, freshTurn, hand, highlightedTickets, lobby, routeFor, routes, stationCost, type Draft } from "./desk";
+import { market, discardContents } from "./card-display";
 import { paintObjectives } from "./objective-overlay";
 import { flyCard, paintPieces, soundControl } from "./table-motion";
 import type { TableView } from "./session-types";
 import type { Scene } from "./scenes";
 
 const panel = document.querySelector<HTMLElement>("#desk")!, shelf = document.querySelector<HTMLElement>("#market")!;
+const rack = document.querySelector<HTMLElement>("#hand")!;
+const discardView = document.querySelector<HTMLDialogElement>("#discard-view")!;
+const discardList = document.querySelector<HTMLElement>("#discard-contents")!;
 const notice = document.querySelector<HTMLElement>("#notice")!, board = document.querySelector<SVGSVGElement>("#board")!;
 const dialog = document.querySelector<HTMLDialogElement>("#setup")!, form = document.querySelector<HTMLFormElement>("#setup-form")!;
 const training = location.pathname === "/playground", storage = "railway-session-" + (training ? "practice" : "game");
@@ -41,8 +45,13 @@ async function request<T>(path: string, body?: unknown, token = key): Promise<T>
 /** Refresh the desk and market without rebuilding the atlas or losing its zoom. */
 function render() {
   panel.innerHTML = view ? desk(view, draft) : lobby();
-  shelf.hidden = !view;
-  if (view) shelf.innerHTML = market(view.state, view.connected);
+  shelf.hidden = rack.hidden = !view;
+  shelf.innerHTML = view ? market(view.state, view.connected, freshTurn(view.state)) : "";
+  rack.innerHTML = view ? hand(view, draft) : "";
+  if (discardView.open) {
+    if (view) discardList.innerHTML = discardContents(view.state);
+    else discardView.close();
+  }
   paintObjectives(board, view ? highlightedTickets(view.state, draft) : []);
   board.querySelectorAll(".targeted").forEach(el => el.classList.remove("targeted"));
   if (draft.target) board.querySelector(`[data-${draft.task === "route" ? "route" : "city"}="${CSS.escape(draft.target)}"]`)?.classList.add("targeted");
@@ -56,22 +65,21 @@ function remaining() {
 }
 /** Open the selected city or physical track and offer a legal payment from this hand. */
 function selectBuild(task: "route" | "station", target: string) {
-  if (!view || !freshTurn(view.state)) return;
+  if (!view?.connected || !freshTurn(view.state)) return;
   const s = view.state;
-  if (task === "station" && (stationCost(view) === undefined || s.stations.some(st => st.city.name === target))) {
-    tell("Choose an unoccupied city with a station available.", true);
-    return;
-  }
   const route = task === "route" ? routeFor(target) : undefined;
-  if (route && !available(route, s, routes)) {
-    tell("This track is unavailable to your seat.", true);
-    return;
-  }
-  draft.task = task;
+  const manualPayment = !draft.target && draft.payment.size > 0;
+  const sameTarget = draft.task === task && draft.target === target;
+  draft.task = target ? task : undefined;
   draft.target = target;
-  draft.tab = "turn";
-  const cost = route?.length ?? (task === "station" && target ? stationCost(view) : 0) ?? 0;
-  draft.payment = new Set(suggest(s.hand.trainCards, cost, route?.color ?? "grey", route?.type === "ferry" ? route.requiredLocomotives : 0));
+  const stationUnavailable = task === "station" && (stationCost(view) === undefined || s.stations.some(st => st.city.name === target));
+  if (!target || stationUnavailable || (route && !available(route, s, routes))) {
+    draft.payment.clear();
+    if (target) tell(stationUnavailable ? "This city has no available station placement." : "This track is unavailable to your seat.", true);
+  } else if (!manualPayment && !sameTarget) {
+    const cost = route?.length ?? stationCost(view) ?? 0;
+    draft.payment = new Set(suggest(s.hand.trainCards, cost, route?.color ?? "grey", route?.type === "ferry" ? route.requiredLocomotives : 0));
+  }
   render();
 }
 /** Update the private desk and animate only newly committed pieces and market replacements. */
@@ -111,7 +119,7 @@ async function switchSeat(playerId: string) {
   const saved = practiceDrafts.get(playerId);
   let restored = saved?.draft;
   if (saved && saved.revision !== next.state.revision) {
-    restored = { ...blank(), tab: saved.draft.tab, previewTicket: saved.draft.previewTicket };
+    restored = { ...blank(), previewTicket: saved.draft.previewTicket };
   }
   tell("");
   document.querySelectorAll(".card-flight").forEach(card => card.remove());
@@ -149,8 +157,6 @@ async function open(input: Record<string, unknown>) {
   if (scene === "market") tell("Take a colored card to trigger a three-locomotive market reset.");
   if (scene === "endgame") tell("Play the two final turns, then decide which track to borrow at Paris.");
   if (view?.mode === "host") {
-    draft.tab = "table";
-    render();
     tell("Your table is open. Copy each private invitation below.");
   }
 }
@@ -173,7 +179,7 @@ async function play(action: GameAction, source?: HTMLElement) {
     const card = action.type === "purchaseTrainCard" ? before.state.visibleTrainCards.find(c => c.id === action.cardId) :
       next.state.hand.trainCards.find(c => !old.has(c.id));
     const tickets = action.type === "drawObjectives";
-    const target = panel.querySelector(tickets ? ".ticket-list" : "#hand");
+    const target = tickets ? panel.querySelector(".ticket-list") : rack.querySelector(`[data-suit="${card && suitOf(card)}"]`) ?? rack;
     if (target) flyCard(geometry, target, tickets ? "Objectives" : `<b>${cardMessage(card)}</b>${trainArt}`, card ? suits[suitOf(card)] : "#d6dec9", action.type === "drawTrainCard" && !!card);
     tell(tickets ? "Choose which objectives to keep." : before.state.playerId + " drew " + (card ? cardMessage(card).toLowerCase() : "a train card") + ".");
   } else if (action.type === "buildStation") tell("Station built in " + action.cityName + ".");
@@ -251,13 +257,9 @@ async function command(name: string, el: HTMLElement) {
   }
   if (!view) return;
   const s = view.state;
-  if (name === "route" || name === "station") {
-    selectBuild(name, "");
-    return;
-  }
-  if (name === "back") {
-    draft = { ...blank(), previewTicket: draft.previewTicket };
-    render();
+  if (name === "discards") {
+    discardList.innerHTML = discardContents(s);
+    discardView.showModal();
     return;
   }
   if (name === "restart") {
@@ -306,38 +308,43 @@ document.addEventListener("click", e => {
     void run(() => switchSeat(el.dataset.viewSeat!));
     return;
   }
-  if (el.dataset.tab) {
-    draft.tab = el.dataset.tab as typeof draft.tab;
-    render();
-    return;
-  }
   if (el.dataset.suit) {
     const cards = remaining().filter(c => suitOf(c) === el.dataset.suit as Suit);
     const next = cards.find(c => !draft.payment.has(c.id));
     if (next) draft.payment.add(next.id); else for (const c of cards) draft.payment.delete(c.id);
     render();
+    rack.querySelector<HTMLButtonElement>(`[data-suit="${el.dataset.suit}"]`)?.focus({ preventScroll: true });
     return;
   }
   if (el.dataset.route || el.dataset.trackLine) selectBuild("route", el.dataset.route ?? el.dataset.trackLine!);
   else if (el.dataset.city) selectBuild("station", el.dataset.city);
 });
-panel.addEventListener("change", e => {
+document.addEventListener("change", e => {
   if (busy) return;
   const el = e.target as HTMLInputElement;
   if (el.id === "scene") {
     void run(() => open({ mode: "playground", scene: el.value as Scene }));
     return;
   }
-  if (el.id === "target" && draft.task) selectBuild(draft.task, el.value);
+  if (el.id === "map-target") {
+    selectBuild(routeFor(el.value) ? "route" : "station", el.value);
+    panel.querySelector<HTMLSelectElement>("#map-target")?.focus({ preventScroll: true });
+  }
   if (el.dataset.preview || el.dataset.ticket) {
     if (el.dataset.preview) draft.previewTicket = el.checked ? el.dataset.preview : undefined;
-    else if (el.checked) draft.tickets.add(el.dataset.ticket!);
-    else draft.tickets.delete(el.dataset.ticket!);
+    else {
+      draft.previewTicket = undefined;
+      if (el.checked) draft.tickets.add(el.dataset.ticket!); else draft.tickets.delete(el.dataset.ticket!);
+    }
     render();
     const attr = el.dataset.preview ? "data-preview" : "data-ticket";
-    panel.querySelector<HTMLInputElement>(`[${attr}="${CSS.escape(el.getAttribute(attr)!)}"]`)?.focus();
+    document.querySelector<HTMLInputElement>(`[${attr}="${CSS.escape(el.getAttribute(attr)!)}"]`)?.focus();
   }
   if (el.dataset.loan) draft.loans.set(el.dataset.loan, el.value);
+});
+discardView.addEventListener("close", () => {
+  discardList.replaceChildren();
+  shelf.querySelector<HTMLButtonElement>('[data-do="discards"]')?.focus({ preventScroll: true });
 });
 /** Restore this tab's seat after refresh; network guests receive only their own periodic snapshots. */
 export async function startTable() {
@@ -364,13 +371,7 @@ export async function startTable() {
     try {
       const next = await request<TableView>("state", undefined, token);
       if (!busy && token === key && view && (next.state.revision > view.state.revision || next.connected !== view.connected)) {
-        const tab = draft.tab;
-        const waiting = next.state.playerId !== next.state.currentPlayerId && next.state.playerId !== next.state.openingPlayerId;
         update(next, view);
-        if (waiting && next.state.phase !== "finished" && tab !== "turn") {
-          draft.tab = tab;
-          render();
-        }
       }
     } catch (error) {
       if (token === key && !busy && (error as { status?: number; }).status === 404) {

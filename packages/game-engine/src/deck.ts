@@ -73,6 +73,9 @@ export class Deck<T extends Card> {
     };
   }
 
+  /** A snapshot of the current discards in play order, newest last. */
+  get discardedCards(): readonly T[] { return [...this.#discardPile]; }
+
   /** Shuffle a suffix, optionally arrange its opening row, and record the complete top-first order. */
   #shuffle(cards: readonly T[], prefix: readonly T[], arrange?: (order: T[]) => void): void {
     const shuffled = [...cards];
