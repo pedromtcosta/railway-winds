@@ -114,7 +114,7 @@ export class Game implements GameState {
   readonly #claimedRoutes: RouteClaim[] = [];
   /** Underground attempt awaiting its claimant's decision on the revealed surcharge. */
   #underground?: RouteBuildDetails;
-  /** Index of the active seat once everyone confirms their opening objectives. */
+  /** Zero-based turn count, including turns played by the same solo seat. */
   #turn = 0;
   /** Full turns still due after the trigger. Undefined until a player ends a turn at the train threshold. */
   #finalTurnsRemaining?: number;
@@ -222,8 +222,11 @@ export class Game implements GameState {
   /** Active seat during regular and final turns. Station decisions after play can arrive in any order. */
   get currentPlayerId(): string | undefined {
     const phase = this.phase;
-    return phase === "turns" || phase === "final-round" ? this.playerIds[this.#turn] : undefined;
+    return phase === "turns" || phase === "final-round" ? this.playerIds[this.#turn % this.playerIds.length] : undefined;
   }
+
+  /** Ordinal of the active regular or final turn. */
+  get turnNumber(): number | undefined { return this.currentPlayerId === undefined ? undefined : this.#turn + 1; }
 
   /** Full final turns remaining, including the active one. Undefined until the final round starts. */
   get finalTurnsRemaining(): number | undefined { return this.#finalTurnsRemaining; }
@@ -382,7 +385,7 @@ export class Game implements GameState {
     this.#underground = undefined;
     if (this.#finalTurnsRemaining !== undefined) {
       this.#finalTurnsRemaining--;
-    } else if (this.trainsRemaining(this.playerIds[this.#turn]) <= this.map.endgame.finalRoundThreshold) {
+    } else if (this.trainsRemaining(this.playerIds[this.#turn % this.playerIds.length]) <= this.map.endgame.finalRoundThreshold) {
       this.#finalTurnsRemaining = this.playerIds.length;
     }
     if (this.#passes === this.playerIds.length && this.#finalTurnsRemaining === undefined) this.#finalTurnsRemaining = 0;
@@ -393,7 +396,7 @@ export class Game implements GameState {
       this.#scoreIfReady();
       return;
     }
-    this.#turn = (this.#turn + 1) % this.playerIds.length;
+    this.#turn++;
     this.#picksRemaining = trainCardPicksPerTurn;
   }
 

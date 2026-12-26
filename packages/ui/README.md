@@ -18,6 +18,10 @@ Open [the game table](http://127.0.0.1:3000/) for a solo game or a private multi
 
 Click **Discard pile** at the foot of the market to inspect discarded train cards, newest first. Any seat can inspect the pile between turns.
 
+A tunnel claim reveals the available train cards one at a time. Each matching card adds one to the cost. The claimant can select extra cards and pay, or decline and end the turn. **Review tunnel payment** reopens a pending decision.
+
+A short train whistle signals your turn. **Sound on/off** controls it along with the construction sound. A three-second notice announces the final round.
+
 Keep the local Bun processes running. Refreshing the same browser tab restores its session. A guest can also rejoin a running host with their invitation. Ending the hosted game or stopping its Bun process ends the in-memory game. See the [connection guide](../connection/README.md) for STUN and TURN configuration with `RAILWAY_ICE_SERVERS`.
 
 ## Playground

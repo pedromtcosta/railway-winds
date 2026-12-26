@@ -5,7 +5,9 @@ import { blank, desk, freshTurn, hand, lobby, routeFor, routes, stationCost, typ
 import { highlightedTickets, offerFor } from "./ticket-hand";
 import { market, discardContents } from "./card-display";
 import { paintObjectives } from "./objective-overlay";
-import { flyCard, paintPieces, soundControl } from "./table-motion";
+import { flyCard, paintPieces, signalTurn, soundControl } from "./table-motion";
+import { clearOverlays, extraPayment, inspectTunnel, tunnelError, updateOverlays } from "./table-overlays";
+import { turnCue } from "./turn-events";
 import type { TableView } from "./session-types";
 import type { Scene } from "./scenes";
 
@@ -58,12 +60,6 @@ function render() {
   if (draft.target) board.querySelector(`[data-${draft.task === "route" ? "route" : "city"}="${CSS.escape(draft.target)}"]`)?.classList.add("targeted");
   board.classList.toggle("playable", Boolean(view?.connected && freshTurn(view.state)));
 }
-/** Exclude cards reserved for a tunnel and suits that cannot cover its surcharge. */
-function remaining() {
-  const pending = view?.state.pendingUnderground, base = new Set(pending?.baseCards.map(c => c.id));
-  return view!.state.hand.trainCards.filter(c => !base.has(c.id) &&
-    (!pending || c.type === "locomotive" || suitOf(c) === pending.color));
-}
 /** Open the selected city or physical track and offer a legal payment from this hand. */
 function selectBuild(task: "route" | "station", target: string) {
   if (!view?.connected || !freshTurn(view.state)) return;
@@ -96,12 +92,10 @@ function update(next: TableView, previous?: TableView, restored?: Draft) {
     draft.tickets = new Set(offerFor(s).filter(c => local.tickets.has(c.id)).map(c => c.id));
   }
   if (sameSeat && !previous.state.hand.offeredObjectives.length && s.hand.offeredObjectives.length) draft.ticketView.open = false;
-  if (!restored && s.pendingUnderground) {
-    const p = s.pendingUnderground;
-    draft.payment = new Set(suggest(remaining(), p.extraCost, p.color));
-  }
   paintPieces(s, previous?.state);
   render();
+  updateOverlays(next, previous);
+  signalTurn(turnCue(next), !previous);
   if (previous && !sameSeat) return;
   const previousOffer = previous?.state.hand;
   const oldTickets = new Set([...(previousOffer?.objectives ?? []), ...(previousOffer?.offeredObjectives ?? [])].map(c => c.id));
@@ -134,6 +128,8 @@ async function switchSeat(playerId: string) {
 }
 /** Remove this tab’s local reference after leaving or losing its session. */
 function forget() {
+  clearOverlays();
+  signalTurn(undefined, true);
   key = "";
   view = undefined;
   draft = blank();
@@ -187,7 +183,9 @@ async function play(action: GameAction, source?: HTMLElement) {
     const tickets = action.type === "drawObjectives";
     const target = tickets ? rack.querySelector(".objective-cards") : rack.querySelector(`[data-suit="${card && suitOf(card)}"]`) ?? rack;
     if (target) flyCard(geometry, target, tickets ? "Objectives" : `<b>${cardMessage(card)}</b>${trainArt}`, card ? suits[suitOf(card)] : "#d6dec9", action.type === "drawTrainCard" && !!card);
-    tell(tickets ? "Choose which objectives to keep." : before.state.playerId + " drew " + (card ? cardMessage(card).toLowerCase() : "a train card") + ".");
+    const recycled = next.state.trainDeck.discardCount < before.state.trainDeck.discardCount;
+    tell(tickets ? "Choose which objectives to keep." : (recycled ? "Discards reshuffled. " : "") +
+      before.state.playerId + " drew " + (card ? cardMessage(card).toLowerCase() : "a train card") + ".");
   } else if (action.type === "buildStation") tell("Station built in " + action.cityName + ".");
   else if (action.type === "replaceObjectives") tell("Exchange complete. Choose at least two objectives to keep.");
   else if (action.type === "keepObjectives") tell(action.ids.length + " objectives kept.");
@@ -205,6 +203,7 @@ async function run(work: () => Promise<void>) {
       if (!view || latest.state.playerId !== view.state.playerId || latest.state.revision !== view.state.revision || latest.connected !== view.connected) update(latest, view);
     } catch { }
     const message = error instanceof Error ? error.message : "Could not complete this move.";
+    tunnelError(message);
     if (dialog.open) {
       const feedback = form.querySelector("[role=alert]");
       if (feedback) feedback.textContent = message;
@@ -304,7 +303,8 @@ async function command(name: string, el: HTMLElement) {
     case "exchange": return play({ type: "replaceObjectives", ids: [...draft.tickets] });
     case "claim": return play({ type: "buildRoute", routeId: draft.target, cardIds: [...draft.payment] });
     case "build-station": return play({ type: "buildStation", cityName: draft.target, cardIds: [...draft.payment] });
-    case "extra": case "decline": return play({ type: "resolveUnderground", extraCardIds: name === "extra" ? [...draft.payment] : null });
+    case "inspect-tunnel": return inspectTunnel(view, false);
+    case "extra": case "decline": return play({ type: "resolveUnderground", extraCardIds: name === "extra" ? extraPayment() : null });
     case "pass": if (s.canPass) return play({ type: "passTurn" }); break;
     case "loans": return play({ type: "chooseStationRoutes", choices: [...draft.loans].filter(([, id]) => id).map(([cityName, routeId]) => ({ cityName, routeId })) });
   }
@@ -322,7 +322,7 @@ document.addEventListener("click", e => {
     return;
   }
   if (el.dataset.suit) {
-    const cards = remaining().filter(c => suitOf(c) === el.dataset.suit as Suit);
+    const cards = view.state.hand.trainCards.filter(c => suitOf(c) === el.dataset.suit as Suit);
     const next = cards.find(c => !draft.payment.has(c.id));
     if (next) draft.payment.add(next.id); else for (const c of cards) draft.payment.delete(c.id);
     render();

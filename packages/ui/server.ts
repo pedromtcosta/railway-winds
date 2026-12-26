@@ -8,6 +8,7 @@ const server = Bun.serve({
   port: Number(Bun.env.PORT ?? 3000),
   routes: { "/": page, "/playground": page, "/api/*": api,
     "/sounds/departure.mp3": () => new Response(Bun.file(import.meta.dir + "/assets/train-departure.mp3")),
+    "/sounds/turn.mp3": () => new Response(Bun.file(import.meta.dir + "/assets/turn-whistle.mp3")),
   },
 });
 console.log(`Railway Winds board at ${server.url}`);

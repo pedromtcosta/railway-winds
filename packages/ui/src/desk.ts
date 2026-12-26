@@ -1,7 +1,7 @@
 import type { PlayerState } from "@railway-winds/connection";
 import type { Route } from "@railway-winds/game-engine";
 import { europeMap } from "@railway-winds/game-engine/maps";
-import { available, esc, liveries, routeName, suggest, suitOf, suits, title, trainArt } from "./cards";
+import { available, esc, liveries, routeName, suggest, trainArt } from "./cards";
 import { handCards } from "./card-display";
 import { freshTicketView, objectiveHand, type TicketView } from "./ticket-hand";
 import { scenes } from "./scenes";
@@ -30,7 +30,7 @@ export const stationCost = (v: TableView) => v.rules.stationRules?.costs[v.state
 /** Show the current ticket choice or collection before falling back to the train hand. */
 export function hand(v: TableView, d: Draft) {
   const s = v.state;
-  return objectiveHand(v, d) ?? handCards(s, d.payment, v.connected && (freshTurn(s) || !!s.pendingUnderground));
+  return objectiveHand(v, d) ?? handCards(s, d.payment, v.connected && freshTurn(s));
 }
 
 function paymentSummary(d: Draft, cost: number) {
@@ -53,10 +53,7 @@ function turn(v: TableView, d: Draft) {
   }
   const active = s.openingPlayerId ?? s.currentPlayerId;
   if (active !== s.playerId) return `<h3>Waiting for ${esc(active ?? "the table")}</h3><p>You can inspect your tickets and the board.</p>`;
-  const pending = s.pendingUnderground;
-  if (pending) return `<h3>Tunnel surcharge</h3><p>${esc(routeName(pending.route))} · Pay ${pending.extraCost} additional ${esc(pending.color)} or eligible wild card(s).</p>
-    <div class="revealed">${pending.revealed.map(c => `<span style="--card:${suits[suitOf(c)]}">${title(suitOf(c))}</span>`).join("")}</div>
-    ${paymentSummary(d, pending.extraCost)}<div class="action-row">${button("extra", "Pay & build", d.payment.size !== pending.extraCost, true)}${button("decline", "Decline claim")}</div>`;
+  if (s.pendingUnderground) return button("inspect-tunnel", "Review tunnel payment", false, true);
   if (s.trainCardPicksRemaining === 1) return "<h3>Second train card</h3><p>Draw blind or take a visible colored card.</p>";
   return s.canPass ? button("pass", "Pass turn", false, true) : "";
 }

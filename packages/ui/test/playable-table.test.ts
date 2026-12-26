@@ -7,6 +7,7 @@ import { blank, desk, hand, routes } from "../src/desk";
 import { discardContents, market } from "../src/card-display";
 import { esc, suggest, suitOf, suits } from "../src/cards";
 import { highlightedTickets } from "../src/ticket-hand";
+import { revealCards, tunnelDecision, turnCue } from "../src/turn-events";
 import { objectiveOverlay } from "../src/objective-overlay";
 import type { TableView } from "../src/session-types";
 
@@ -71,6 +72,33 @@ test("a private browser session enforces opening choices, revision and market ru
   expect(tab.view.state.hand.trainCards.length).toBe(5);
   await tab.close();
   expect((await tab.request("state")).status).toBe(404);
+});
+
+test("solo recycles a paid train card on the next blind draw and signals once per full turn", async () => {
+  const tab = browser();
+  await tab.open({ mode: "solo" });
+  const opening = turnCue(tab.view);
+  await tab.play({ type: "keepObjectives", ids: tab.view.state.hand.objectives.slice(0, 2).map(c => c.id) });
+  const firstTurn = turnCue(tab.view);
+  expect(firstTurn).toBeDefined();
+  expect(firstTurn).not.toBe(opening);
+  await tab.play({ type: "drawTrainCard" });
+  expect(turnCue(tab.view)).toBe(firstTurn);
+  await tab.play({ type: "drawTrainCard" });
+  expect(turnCue(tab.view)).not.toBe(firstTurn);
+  // Pay a station card, then draw the entire live supply before drawing that physical card again.
+  const paid = tab.view.state.hand.trainCards[0].id;
+  await tab.play({ type: "buildStation", cityName: "Paris", cardIds: [paid] });
+  const hash = tab.view.state.trainDeck.lastShuffleHash;
+  const left = tab.view.state.trainDeck.drawCount;
+  for (let i = 0; i < left; i++) await tab.play({ type: "drawTrainCard" });
+  expect(tab.view.state.trainDeck).toMatchObject({ drawCount: 0, discardCount: 1, lastShuffleHash: hash });
+  expect(market(tab.view.state, true, false)).toContain("Refill from discards");
+  await tab.play({ type: "drawTrainCard" });
+  expect(tab.view.state.hand.trainCards.at(-1)?.id).toBe(paid);
+  expect(tab.view.state.trainDeck.lastShuffleHash).not.toBe(hash);
+  expect(tab.view.state.discardedTrainCards).toHaveLength(0);
+  await tab.close();
 });
 
 test("free play deals both openings in order and keeps the viewer in their chosen seat between turns", async () => {
@@ -306,11 +334,30 @@ test("practice tracks exercise ferries, parallel ownership and all three tunnel 
     const hand = tab.view.state.hand.trainCards;
     const cardIds = suggest(hand, route.length, route.color, route.type === "ferry" ? route.requiredLocomotives : 0);
     let receipt = await tab.play({ type: "buildRoute", routeId: id, cardIds });
+    if (route.type === "underground") {
+      // Both seats can inspect the same ordered draw. The base payment stays private to the claimant.
+      const reveal = tab.view.state.tunnelReveal!;
+      expect(reveal.revealed).toEqual(receipt.route!.revealed);
+      expect(reveal.revealed).toHaveLength(3);
+      expect(revealCards(reveal).match(/class="tunnel-card"/g)).toHaveLength(3);
+      expect(revealCards(reveal).match(/\+1 extra card/g)?.length ?? 0).toBe(reveal.extraCost);
+      await tab.select("Jules");
+      expect(tab.view.state.tunnelReveal).toEqual(reveal);
+      expect(reveal).not.toHaveProperty("baseCards");
+      expect(tunnelDecision(tab.view, reveal)).not.toContain("data-tunnel-card");
+      await tab.select("Ada");
+    }
     if (scene === "tunnel") {
       expect(receipt.route?.status).toBe("payment-required");
       const pending = tab.view.state.pendingUnderground!;
       const extra = suggest(hand.filter(c => !cardIds.includes(c.id)), pending.extraCost, pending.color);
+      const reveal = tab.view.state.tunnelReveal!;
+      const controls = tunnelDecision(tab.view, reveal);
+      expect(controls).toContain('data-do="decline"');
+      for (const id of extra) expect(controls).toContain(`value="${id}"`);
+      for (const id of cardIds) expect(controls).not.toContain(`value="${id}"`);
       receipt = await tab.play({ type: "resolveUnderground", extraCardIds: decision === "built" ? extra : null });
+      expect(tab.view.state.tunnelReveal).toEqual({ ...reveal, status: decision });
     }
     expect(receipt.route?.status).toBe(decision);
     expect(tab.view.state.claimedRoutes.some(c => c.routeId === id)).toBe(decision === "built");

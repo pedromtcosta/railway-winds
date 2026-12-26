@@ -1,14 +1,20 @@
 import { createGame, type Game, type GameOptions, type RouteBuildResult } from "@railway-winds/game-engine";
 import { applyAction, isRecord, parseAction } from "./actions";
 
+/** Public tunnel draws are identified by the revision of the original claim, including after resolution. */
+type TunnelReveal = Pick<RouteBuildResult, "playerId" | "route" | "color" | "revealed" | "extraCost" | "status"> & {
+  revision: number;
+};
+
 /** Read only what this player may see, including any choice they need to finish. */
-function snapshot(game: Game, playerId: string, revision: number) {
+function snapshot(game: Game, playerId: string, revision: number, tunnelReveal?: TunnelReveal) {
   /** Public pile counts and the digest of the latest shuffle. */
   function pile({ drawCount, discardCount, lastShuffleHash }: Game["trainDeck"]) {
     return { drawCount, discardCount, lastShuffleHash };
   }
   return {
     playerId, revision, phase: game.phase, openingPlayerId: game.openingPlayerId, currentPlayerId: game.currentPlayerId,
+    turnNumber: game.turnNumber, tunnelReveal,
     players: game.playerIds.map(id => {
       const hand = game.hand(id);
       return { id, trains: game.trainsRemaining(id), trainCards: hand.trainCards.length, objectives: hand.objectives.length };
@@ -44,6 +50,8 @@ export class Table {
   readonly #receipts = new Map<string, Map<string, { action: string; receipt: Receipt }>>();
   /** Number of committed moves since setup. */
   #revision = 0;
+  /** Last public tunnel attempt, without the player's private payment cards. */
+  #tunnelReveal?: TunnelReveal;
 
   /** Create one engine in the agreed seating order. */
   constructor(players: readonly string[], options?: GameOptions) {
@@ -58,7 +66,7 @@ export class Table {
   get board(): Board { return structuredClone(this.#game.map); }
 
   /** Copy a seat's current view so callers cannot mutate the engine through it. */
-  state(player: string): PlayerState { return structuredClone(snapshot(this.#game, player, this.#revision)); }
+  state(player: string): PlayerState { return structuredClone(snapshot(this.#game, player, this.#revision, this.#tunnelReveal)); }
 
   /** Resolve a retry before checking its revision. Failed or stale moves leave the game untouched. */
   submit(player: string, command: unknown): Receipt {
@@ -75,6 +83,11 @@ export class Table {
     if (command.revision !== this.#revision) throw new Error("Stale game revision.");
     const route = applyAction(this.#game, player, action);
     const receipt = { revision: ++this.#revision, route };
+    if (route?.route.type === "underground") {
+      const { playerId, route: track, color, revealed, extraCost, status } = route;
+      const revision = action.type === "resolveUnderground" ? this.#tunnelReveal!.revision : receipt.revision;
+      this.#tunnelReveal = { revision, playerId, route: track, color, revealed, extraCost, status };
+    }
     receipts.set(command.id, { action: key, receipt });
     return structuredClone(receipt);
   }

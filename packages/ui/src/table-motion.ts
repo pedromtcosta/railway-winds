@@ -6,9 +6,13 @@ const ns = "http://www.w3.org/2000/svg";
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const departure = new Audio("/sounds/departure.mp3");
 departure.volume = .37;
+const turnWhistle = new Audio("/sounds/turn.mp3");
+turnWhistle.volume = .35;
+let heardTurn: string | undefined;
+let retryTurn: string | undefined;
 let soundOn = localStorage.getItem("railway-sound") !== "off";
 
-/** Persist the local sound preference and only play effects on an accepted construction. */
+/** Persist the local sound preference for both construction and turn signals. */
 export function soundControl() {
   const button = document.querySelector<HTMLButtonElement>("#sound")!;
   function show() {
@@ -17,12 +21,37 @@ export function soundControl() {
   }
   button.onclick = () => {
     soundOn = !soundOn;
-    if (!soundOn) departure.pause();
+    if (!soundOn) {
+      departure.pause();
+      turnWhistle.pause();
+      retryTurn = undefined;
+    }
     localStorage.setItem("railway-sound", soundOn ? "on" : "off");
     show();
   };
   show();
 }
+
+/** Sound a short double whistle once for the local player's turn, including consecutive solo turns. */
+export function signalTurn(turn?: string, newTable = false) {
+  if (newTable) heardTurn = undefined;
+  if (!turn || newTable) retryTurn = undefined;
+  if (!turn || heardTurn === turn) return;
+  heardTurn = turn;
+  if (!soundOn) return;
+  turnWhistle.currentTime = 0;
+  retryTurn = turn;
+  playTurnSound();
+}
+/** Retry a pending turn signal on the first gesture allowed by the browser's autoplay policy. */
+function playTurnSound() {
+  if (retryTurn && soundOn) {
+    const turn = retryTurn;
+    void turnWhistle.play().then(() => { if (retryTurn === turn) retryTurn = undefined; }).catch(() => {});
+  }
+}
+document.addEventListener("click", playTurnSound, true);
+document.addEventListener("keydown", playTurnSound, true);
 function whistle() {
   if (soundOn) {
     departure.currentTime = 0;
