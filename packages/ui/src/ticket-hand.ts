@@ -1,5 +1,7 @@
 import type { PlayerState } from "@railway-winds/connection";
 import type { ObjectiveCard } from "@railway-winds/game-engine";
+import { connectingTracks } from "@railway-winds/game-engine/scoring";
+import { europeMap } from "@railway-winds/game-engine/maps";
 import { esc } from "./cards";
 import type { Draft } from "./desk";
 import type { TableView } from "./session-types";
@@ -33,7 +35,14 @@ function ticketInk(card: ObjectiveCard, view: TicketView) {
 export function highlightedTickets(s: PlayerState, d: Draft) {
   const owned = s.hand.opening === "ready" ? s.hand.objectives.filter(c => d.ticketView.selected.has(c.id)) : [];
   const offered = offerFor(s).filter(c => d.tickets.has(c.id));
-  return [...owned, ...offered].map(card => ({ card, ink: ticketInk(card, d.ticketView) }));
+  const selected = [...owned, ...offered];
+  if (!selected.length) return [];
+  const usable = new Set(s.claimedRoutes.filter(c => c.playerId === s.playerId).map(c => c.routeId));
+  const scored = s.scores?.find(score => score.playerId === s.playerId);
+  for (const loan of scored?.stationChoices ?? []) usable.add(loan.routeId);
+  const tracks = europeMap.routes.filter(route => usable.has(route.id));
+  return selected.map(card => ({ card, ink: ticketInk(card, d.ticketView),
+    path: connectingTracks(tracks, card.endpoints[0].name, card.endpoints[1].name) }));
 }
 
 /** Print both stops and the points stub on a selectable ticket. */

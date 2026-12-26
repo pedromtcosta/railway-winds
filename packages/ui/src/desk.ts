@@ -11,6 +11,7 @@ export interface Draft {
   task?: "route" | "station";
   target: string;
   payment: Set<string>;
+  manualPayment?: boolean;
   tickets: Set<string>;
   ticketView: TicketView;
   loans: Map<string, string>;
@@ -30,7 +31,7 @@ export const stationCost = (v: TableView) => v.rules.stationRules?.costs[v.state
 /** Show the current ticket choice or collection before falling back to the train hand. */
 export function hand(v: TableView, d: Draft) {
   const s = v.state;
-  return objectiveHand(v, d) ?? handCards(s, d.payment, v.connected && freshTurn(s));
+  return objectiveHand(v, d) ?? handCards(s, d.payment, v.connected && freshTurn(s), v.unlimitedCards);
 }
 
 function paymentSummary(d: Draft, cost: number) {
@@ -44,7 +45,7 @@ function routeLabel(r: Route) {
 function turn(v: TableView, d: Draft) {
   const s = v.state;
   if (!v.connected) return '<h3>Connection lost</h3><p>Leave this seat and rejoin with your private invitation.</p>';
-  if (s.phase === "finished") return scores(s);
+  if (s.phase === "finished") return button("standings", "View final standings");
   if (s.phase === "scoring") {
     if (!s.pendingStationPlayers.includes(s.playerId)) return "<h3>Waiting for station choices</h3>";
     const cities = [...new Set(s.stationOptions.map(o => o.cityName))];
@@ -66,9 +67,10 @@ function construction(v: TableView, d: Draft) {
   const rules = v.rules.stationRules, cost = stationCost(v);
   const paid = s.hand.trainCards.filter(c => d.payment.has(c.id));
   const colors = new Set(paid.flatMap(c => c.type === "colored" ? [c.color] : []));
-  const validRoute = active && track && available(track, s, routes) && paid.length === track.length &&
+  const exactSelection = paid.length === d.payment.size;
+  const validRoute = active && exactSelection && track && available(track, s, routes) && paid.length === track.length &&
     suggest(paid, track.length, track.color, track.type === "ferry" ? track.requiredLocomotives : 0).length === track.length;
-  const validStation = active && city && cityNames.includes(city) && !s.stations.some(st => st.city.name === city) &&
+  const validStation = active && exactSelection && city && cityNames.includes(city) && !s.stations.some(st => st.city.name === city) &&
     rules && paid.length === cost && (!rules.requireSameColor || colors.size <= 1) && (rules.allowLocomotives || paid.every(c => c.type === "colored"));
   const trackOptions = active ? routes.map(r => option(r.id, routeLabel(r), d.target)).join("") : "";
   const cityOptions = active ? cityNames.map(c => option(c, c, d.target)).join("") : "";
@@ -76,12 +78,6 @@ function construction(v: TableView, d: Draft) {
     <option value="">Select a track or city</option><optgroup label="Tracks">${trackOptions}</optgroup><optgroup label="Cities">${cityOptions}</optgroup></select></label>
     ${active && d.target ? paymentSummary(d, track?.length ?? cost ?? 0) : ""}
     <div class="build-actions">${button("claim", "Build connection", !validRoute, true)}${button("build-station", "Build station", !validStation, true)}</div></section>`;
-}
-function scores(s: PlayerState) {
-  return `<h3>${esc(s.result?.playerIds.join(" & ") ?? "")} ${s.result?.status === "draw" ? "draw" : "wins"}</h3>
-    ${[...(s.scores ?? [])].sort((a, b) => b.total - a.total).map(p => `<details class="score"><summary>${esc(p.playerId)} <b>${Number(p.total.toFixed(2))} pts</b></summary>
-    <p>Connections ${p.routePoints} · Objectives ${p.objectivePoints} · Longest route ${p.longestRoutePoints.toFixed(1)} · Unbuilt stations ${p.unusedStationPoints}</p>
-    ${p.objectives.map(t => `<p>${t.completed ? "✓" : "×"} ${esc(t.objective.endpoints.map(c => c.name).join(" – "))} · ${t.points}</p>`).join("")}</details>`).join("")}`;
 }
 /** Public seating order doubles as the private perspective picker in the playground. */
 function roster(v: TableView) {
@@ -91,7 +87,7 @@ function roster(v: TableView) {
     ${s.players.map((p, i) => {
       const moving = p.id === active || s.pendingStationPlayers.includes(p.id);
       const row = `<i style="background:${liveries[i]}"></i><span><b>${esc(p.id)}</b>
-        <small>${p.trains} trains · ${p.trainCards} cards · ${p.objectives} tickets</small></span>${moving ? '<em>Turn</em>' : ""}`;
+        <small>${p.trains} trains · ${v.unlimitedCards ? "∞" : p.trainCards} cards · ${p.objectives} tickets</small></span>${moving ? '<em>Turn</em>' : ""}`;
       return practice ? `<button class="roster" data-view-seat="${esc(p.id)}" aria-pressed="${p.id === s.playerId}">${row}</button>` : `<div class="roster">${row}</div>`;
     }).join("")}</section>`;
 }
@@ -105,7 +101,9 @@ export function desk(v: TableView, d: Draft) {
     const track = routeFor(c.routeId);
     return points + (track ? v.rules.endgame.routePoints[track.length] ?? 0 : 0);
   }, 0);
-  return `${practice ? `<div class="scenario"><label>Practice scenario<select id="scene">${Object.entries(scenes).map(([k, name]) => option(k, name, v.scene!)).join("")}</select></label>${button("restart", "Reset")}</div>` : ""}
+  return `${practice ? `<div class="scenario"><label>Practice scenario<select id="scene">${Object.entries(scenes).map(([k, name]) => option(k, name, v.scene!)).join("")}</select></label>${button("restart", "Reset")}
+    <label class="practice-supply"><input type="checkbox" id="unlimited-cards" ${v.unlimitedCards ? "checked" : ""}
+      ${s.tunnelReveal?.status === "payment-required" ? "disabled" : ""}>Unlimited cards of all colors</label></div>` : ""}
     <div class="seat-banner"><div><span>${phaseNames[s.phase]} ${s.finalTurnsRemaining ? " · " + s.finalTurnsRemaining + " turns left" : ""}</span>
     <h2><i style="background:${liveries[s.players.findIndex(p => p.id === s.playerId)]}"></i>${esc(s.playerId)}</h2></div><div class="pieces"><b>${me.trains}</b><span>trains left</span></div></div>
     <div class="seat-stats"><span>${routePoints} track points</span><span>${stationsLeft} stations left</span></div>

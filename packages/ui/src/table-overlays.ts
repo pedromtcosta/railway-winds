@@ -1,14 +1,21 @@
 import type { TableView } from "./session-types";
 import { routeName } from "./cards";
 import { revealCards, revealFor, tunnelDecision } from "./turn-events";
+import { scoreSheet } from "./score-sheet";
 
 const tunnel = document.querySelector<HTMLDialogElement>("#tunnel")!;
 const draws = document.querySelector<HTMLOListElement>("#tunnel-draws")!;
 const decision = document.querySelector<HTMLElement>("#tunnel-decision")!;
 const error = document.querySelector<HTMLElement>("#tunnel-error")!;
 const finalRound = document.querySelector<HTMLElement>("#final-round")!;
+const scores = document.querySelector<HTMLDialogElement>("#standings")!;
 let finalTimer: ReturnType<typeof setTimeout>;
 let extraCost = 0;
+let finishedTable: TableView | undefined;
+tunnel.addEventListener("close", () => {
+  if (finishedTable) showStandings(finishedTable);
+  finishedTable = undefined;
+});
 
 /** Read the exact physical cards checked by the claimant. */
 export function extraPayment() {
@@ -47,9 +54,18 @@ export function inspectTunnel(v: TableView, animate = true) {
 
 /** Release the previous table's dialogs and timers when leaving or replacing a session. */
 export function clearOverlays() {
+  finishedTable = undefined;
   tunnel.close();
+  scores.close();
   clearTimeout(finalTimer);
   finalRound.hidePopover();
+}
+
+/** Open the score sheet once all final station decisions have been committed. */
+export function showStandings(v: TableView) {
+  if (v.state.phase !== "finished" || !v.state.scores || !v.state.result) return;
+  scores.querySelector("#score-sheet")!.innerHTML = scoreSheet(v.state.scores, v.state.result);
+  if (!scores.open) scores.showModal();
 }
 
 /** Respond to committed state transitions, keeping ordinary renders and duplicate snapshots quiet. */
@@ -68,5 +84,10 @@ export function updateOverlays(v: TableView, before?: TableView) {
     finalRound.showPopover();
     clearTimeout(finalTimer);
     finalTimer = setTimeout(() => finalRound.hidePopover(), 3000);
+  }
+  if (v.state.phase === "finished" && before?.state.phase !== "finished") {
+    finalRound.hidePopover();
+    if (tunnel.open) finishedTable = v;
+    else showStandings(v);
   }
 }

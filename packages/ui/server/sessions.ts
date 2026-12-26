@@ -7,6 +7,7 @@ import type { TableView } from "../src/session-types";
 interface Session {
   view(): TableView;
   selectSeat?(playerId: unknown): void;
+  setUnlimitedCards?(enabled: boolean): void;
   play(action: GameAction, id: string): Receipt | Promise<Receipt>;
   close(): void | Promise<void>;
 }
@@ -33,18 +34,20 @@ export function tableApi() {
       if (typeof scene !== "string" || !Object.hasOwn(scenes, scene)) throw new Error("Unknown practice scenario.");
       const name = mode === "solo" ? "You" : "Ada";
       const table = mode === "solo" ? new Table([name]) : practice(scene as Scene);
+      if (mode === "playground" && input.unlimitedCards === true) table.setUnlimitedTrainCards(true);
       const board = table.board;
       const first = table.state(name);
       let playerId = first.openingPlayerId ?? first.currentPlayerId ?? name;
       return {
         view: () => ({
-          mode, scene: mode === "playground" ? scene as Scene : undefined, state: table.state(playerId),
+          mode, scene: mode === "playground" ? scene as Scene : undefined, unlimitedCards: table.unlimitedTrainCards, state: table.state(playerId),
           rules: { stationRules: board.stationRules, endgame: board.endgame }, connected: true
         }),
         selectSeat: mode === "playground" ? id => {
           if (typeof id !== "string" || !first.players.some(p => p.id === id)) throw new Error("Unknown playground seat.");
           playerId = id;
         } : undefined,
+        setUnlimitedCards: mode === "playground" ? enabled => table.setUnlimitedTrainCards(enabled) : undefined,
         play: (action, id) => table.submit(playerId, { action, id, revision: table.revision }), close() { },
       };
     }
@@ -94,6 +97,14 @@ export function tableApi() {
       if (!entry) return json({ error: "This local session has ended." }, 404);
       const session = entry.seat;
       if (request.method === "GET" && url.pathname === "/api/state") return json(session.view());
+      if (posting && url.pathname === "/api/practice-cards") {
+        if (!session.setUnlimitedCards) return json({ error: "This option is only available in the playground." }, 403);
+        const { enabled, revision } = await request.json();
+        if (typeof enabled !== "boolean") return json({ error: "Invalid practice supply." }, 400);
+        if (entry.busy || revision !== session.view().state.revision) return json({ error: "The table changed. Try again." }, 409);
+        session.setUnlimitedCards(enabled);
+        return json(session.view());
+      }
       if (posting && url.pathname === "/api/seat") {
         if (!session.selectSeat) return json({ error: "Seat switching is only available in the playground." }, 403);
         const { playerId } = await request.json();

@@ -2,14 +2,12 @@ import { geoGraticule, geoPath } from "d3-geo";
 import { feature, mesh } from "topojson-client";
 import type { GeometryCollection, Topology } from "topojson-specification";
 import atlas from "world-atlas/countries-50m.json";
-import { europeMap } from "@railway-winds/game-engine/maps";
 import type { RouteColor, RouteType } from "@railway-winds/game-engine";
 import { cities, project, projection } from "./europe";
 import { labelLayout } from "./labels";
-import { layTracks, slot, tunnelBorderStroke, type Track } from "./tracks";
+import { europeTracks as tracks, slot, tunnelBorderStroke, type Track } from "./tracks";
 
 const world = atlas as unknown as Topology<{ countries: GeometryCollection<{ name: string }>; land: GeometryCollection }>;
-const tracks = layTracks(europeMap.routes);
 const palette: Record<RouteColor, [string, string]> = {
   black: ["#777c78", "#474d49"], blue: ["#a5bdcd", "#587c92"], green: ["#a0b799", "#5c7d60"],
   grey: ["#cbc7b8", "#848578"], orange: ["#e4b283", "#a27751"], pink: ["#d1acc2", "#99758b"],
@@ -97,9 +95,8 @@ export function trackSpaces({ route, spaces }: Track) {
 
 /** Render the engine's tracks behind the station labels. */
 function railways() {
-  const lines = tracks.map(({ route, from, start, control, end, to }) =>
-    `<path data-track-line="${route.id}" class="track-line ${route.type}" d="M${from.x},${from.y} L${start.x},${start.y}
-      Q${control.x},${control.y} ${end.x},${end.y} L${to.x},${to.y}"/>`).join("");
+  const lines = tracks.map(({ route, path }) =>
+    `<path data-track-line="${route.id}" class="track-line ${route.type}" d="${path}"/>`).join("");
   return lines + tracks.map(trackSpaces).join("");
 }
 

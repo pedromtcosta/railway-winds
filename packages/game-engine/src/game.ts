@@ -5,7 +5,7 @@ import {
   checkBasePayment, routeUnavailable, matchesClaim,
   type RouteBuildDetails, type RouteBuildResult, type RouteClaim,
 } from "./route-claim";
-import { createEuropeTrainCards, type TrainCard } from "./train-cards";
+import { createEuropeTrainCards, trainCardColors, type TrainCard } from "./train-cards";
 import { determineResult, scoreGame, type GameResult, type PlayerScore, type StationChoice } from "./scoring";
 
 /** A ticket describing a connection between two cities and its point value. */
@@ -102,6 +102,8 @@ export class Game implements GameState {
   #passes = 0;
   /** Mutable hands keyed by the seated players' IDs. */
   readonly #hands = new Map<string, PlayerHand>();
+  /** Reusable practice cards in the hands. Spending one issues a physical copy into the usual discard flow. */
+  readonly #practiceCards = new Set<TrainCard>();
   /** Train supply shared by blind draws, visible refills, and underground reveals. */
   readonly #trains: Deck<TrainCard>;
   /** Objective supply. Exchanged and discarded tickets stay out of circulation. */
@@ -179,6 +181,35 @@ export class Game implements GameState {
 
   /** Initial shuffles and all committed reshuffles, oldest first. */
   get shuffleHistory(): readonly ShuffleRecord[] { return [...this.#shuffles]; }
+
+  /** Whether seats have access to the unlimited practice supply. */
+  get unlimitedTrainCards(): boolean { return this.#practiceCards.size > 0; }
+
+  /** Change the practice supply between decisions, preserving ordinary cards and the live deck. */
+  setUnlimitedTrainCards(enabled: boolean): void {
+    if (enabled === this.unlimitedTrainCards) return;
+    if (this.#underground) throw new Error("Finish the tunnel payment before changing the practice supply.");
+    if (!enabled) {
+      for (const hand of this.#hands.values()) hand.trainCards = hand.trainCards.filter(c => !this.#practiceCards.has(c));
+      this.#practiceCards.clear();
+      return;
+    }
+    // Every possible single payment fits, including a tunnel's three extra cards and an excess selection.
+    const copies = 1 + Math.max(1, ...(this.map.stationRules?.costs ?? []),
+      ...this.map.routes.map(r => r.length + (r.type === "underground" ? 3 : 0)));
+    for (const hand of this.#hands.values()) {
+      const supply: TrainCard[] = [];
+      for (const suit of [...trainCardColors, "locomotive"] as const) {
+        for (let i = 0; i < copies; i++) {
+          const id = crypto.randomUUID();
+          const card: TrainCard = suit === "locomotive" ? { type: "locomotive", id } : { type: "colored", color: suit, id };
+          this.#practiceCards.add(card);
+          supply.push(card);
+        }
+      }
+      hand.trainCards.unshift(...supply);
+    }
+  }
 
   /** Seat whose opening selection is due next. The same order is used for regular turns. */
   get openingPlayerId(): string | undefined {
@@ -473,7 +504,8 @@ export class Game implements GameState {
       const next = [...this.#visibleTrainCards];
       const slot = purchasedSlot ?? next.length;
       if (purchasedSlot !== undefined) next.splice(slot, 1);
-      const refill = this.#trains.discardAndDraw(payment, size - next.length);
+      const discards = payment.map(card => this.#practiceCards.has(card) ? this.#trains.issueCopy(card) : card);
+      const refill = this.#trains.discardAndDraw(discards, size - next.length);
       next.splice(slot, 0, ...refill);
       return refill.length ? this.#resetMarketIfNeeded(next) : next;
     });
@@ -502,7 +534,7 @@ export class Game implements GameState {
   /** Discard a construction payment and refill any vacant market slots before charging the hand. */
   #spendTrainCards(hand: PlayerHand, paid: readonly TrainCard[]): void {
     this.#refillMarket(paid);
-    hand.trainCards = hand.trainCards.filter(card => !paid.includes(card));
+    hand.trainCards = hand.trainCards.filter(card => this.#practiceCards.has(card) || !paid.includes(card));
   }
 
   /**

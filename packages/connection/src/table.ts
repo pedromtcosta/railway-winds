@@ -62,6 +62,16 @@ export class Table {
   /** Current public revision. */
   get revision() { return this.#revision; }
 
+  /** Whether this local table is using its practice supply. */
+  get unlimitedTrainCards() { return this.#game.unlimitedTrainCards; }
+
+  /** Local playground control, deliberately outside the peer game-action protocol. */
+  setUnlimitedTrainCards(enabled: boolean) {
+    if (this.#game.unlimitedTrainCards === enabled) return;
+    this.#game.setUnlimitedTrainCards(enabled);
+    this.#revision++;
+  }
+
   /** Copy the board configuration for a newly connected seat. */
   get board(): Board { return structuredClone(this.#game.map); }
 

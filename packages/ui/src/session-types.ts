@@ -6,6 +6,7 @@ export type TableMode = "solo" | "host" | "guest" | "playground";
 export interface TableView {
   mode: TableMode;
   scene?: Scene;
+  unlimitedCards?: boolean;
   state: PlayerState;
   rules: Pick<Board, "stationRules" | "endgame">;
   invites?: [string, SeatInvite][];

@@ -18,9 +18,13 @@ Open [the game table](http://127.0.0.1:3000/) for a solo game or a private multi
 
 Click **Discard pile** at the foot of the market to inspect discarded train cards, newest first. Any seat can inspect the pile between turns.
 
+Use **−** and **+** on a selected train card to adjust its quantity. Construction requires the exact payment shown. Selecting a connected ticket traces your tracks between its cities. If several paths qualify, the map follows the one with the fewest tracks. Confirmed station loans count when viewing the final board.
+
 A tunnel claim reveals the available train cards one at a time. Each matching card adds one to the cost. The claimant can select extra cards and pay, or decline and end the turn. **Review tunnel payment** reopens a pending decision.
 
 A short train whistle signals your turn. **Sound on/off** controls it along with the construction sound. A three-second notice announces the final round.
+
+After station choices are settled, **Final standings** opens over the board. Expand a player to inspect their score and tickets. **View final standings** reopens the results.
 
 Keep the local Bun processes running. Refreshing the same browser tab restores its session. A guest can also rejoin a running host with their invitation. Ending the hosted game or stopping its Bun process ends the in-memory game. See the [connection guide](../connection/README.md) for STUN and TURN configuration with `RAILWAY_ICE_SERVERS`.
 
@@ -29,6 +33,8 @@ Keep the local Bun processes running. Refreshing the same browser tab restores i
 Open [the playground](http://127.0.0.1:3000/playground). **Free play** starts a shuffled two-player Europe game. Choose opening objectives for Ada, then select Jules in the **Players** list and choose theirs. Your view stays on the selected player until you switch. Between turns you can inspect that player's tickets, hand, and the public board. **Reset** starts a fresh game in the selected scenario.
 
 The hand below the map starts with **Opening objectives**. Check the tickets you want to keep or exchange, then use the buttons below them. Once you confirm which tickets to keep, **Your cards** shows your train cards and a **Tickets** card with the number you kept. Later objective draws also appear below the map. Open **Tickets** and check any number of objectives to trace their cities. Each ticket keeps its own color, and its line stays visible when you return to your train cards.
+
+Turn on **Unlimited cards of all colors** in any playground scenario to give every seat a reusable supply, including locomotives. Payments still enter the discard pile. Turn it off to resume with the cards each player drew.
 
 - **Opening deal** and **Extra objectives** let you exchange, keep and discard tickets.
 - **Locomotive market reset** starts with two visible locomotives. Take a colored card to trigger the redeal. **Discard reshuffle** starts with one blind card above the discards.

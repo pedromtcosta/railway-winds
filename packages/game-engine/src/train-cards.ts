@@ -18,11 +18,13 @@ export type TrainCard = Card & (
     }
 );
 
+/** The printed train colors, in deck order. */
+export const trainCardColors: readonly TrainCardColor[] = ["black", "blue", "green", "orange", "pink", "red", "white", "yellow"];
+
 /** Create the Europe supply before shuffling, with twelve copies of each color and fourteen locomotives. */
 export function createEuropeTrainCards(): TrainCard[] {
-  const colors: readonly TrainCardColor[] = ["black", "blue", "green", "orange", "pink", "red", "white", "yellow"];
   const cards: TrainCard[] = [];
-  for (const color of colors) {
+  for (const color of trainCardColors) {
     for (let copy = 1; copy <= 12; copy++) {
       cards.push({ id: `${color}-${copy}`, type: "colored", color });
     }

@@ -206,3 +206,37 @@ figcaption{padding:5px 9px;}
 }
 #final-round strong { display:block; font:500 23px Georgia,serif; }
 #final-round span { font-size:13px; }
+
+.scenario { flex-wrap:wrap; }
+.scenario .practice-supply { display:flex; flex:0 0 100%; align-items:center; gap:6px; font-weight:500; }
+.practice-supply input { margin:0; accent-color:var(--pine); }
+.hand-suit { position:relative; display:grid; }
+.hand-suit .hand-card { height:100%; }
+.hand-suit:has(.quantity) .hand-card { transform:none; }
+.hand-suit .quantity {
+  position:absolute; bottom:1px; width:21px; height:19px; padding:0; border:0; color:#fffbed;
+  background:transparent; font:600 15px/1 system-ui; cursor:pointer;
+}
+.quantity.minus { left:1px; border-radius:0 0 0 4px; }
+.quantity.plus { right:1px; border-radius:0 0 4px 0; }
+.quantity:enabled:hover,.quantity:focus-visible { background:#253e33; }
+.quantity:disabled { opacity:.4; cursor:default; }
+
+#standings { width:min(510px,90vw); max-height:80vh; color:var(--pine); background:var(--paper);
+  border:1px solid #a8b8a7; border-radius:12px; padding:22px; box-shadow:0 18px 80px #23382d52; }
+#standings::backdrop { background:#23392e68; }
+#standings header { display:flex; align-items:center; justify-content:space-between; gap:14px; }
+#standings h2 { margin:0; font:500 27px Georgia,serif; }
+.score-headline { margin:12px 0; padding:10px 12px; background:#e4ecdf; border-radius:6px; font-weight:600; }
+.score { padding:5px 0; border-bottom:1px solid var(--rule); }
+.score summary { gap:10px; }
+.score summary::after { content:""; width:6px; height:6px; margin:0 4px; border:solid var(--muted);
+  border-width:0 1.5px 1.5px 0; transform:rotate(45deg); }
+.score[open] summary::after { transform:rotate(225deg); }
+.score summary span { font-size:12px; }
+.score-rank { min-width:24px; color:var(--muted); }
+.score dl { display:grid; grid-template-columns:1fr auto; gap:5px; }
+.score dl,.score ul { margin:8px 0; padding:8px 12px; background:#f1f1e7; font-size:13px; }
+.score dd { text-align:right; }
+.score ul { list-style:none; }
+.score li { display:flex; gap:10px; padding:3px 0; }

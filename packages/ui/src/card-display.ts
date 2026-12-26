@@ -33,19 +33,21 @@ export function discardContents(s: PlayerState) {
 }
 
 /** Lay out owned train suits and the ticket wallet after the opening selection. */
-export function handCards(s: PlayerState, payment: Set<string>, canSelect: boolean) {
+export function handCards(s: PlayerState, payment: Set<string>, canSelect: boolean, unlimited = false) {
   const pending = s.pendingUnderground, reserved = new Set(pending?.baseCards.map(c => c.id));
   const grouped = (Object.keys(suits) as Suit[]).map(suit => {
     const cards = s.hand.trainCards.filter(c => suitOf(c) === suit);
     if (!cards.length) return "";
     const selected = cards.filter(c => payment.has(c.id) || reserved.has(c.id)).length;
     const eligible = canSelect && cards.some(c => !reserved.has(c.id)) && (!pending || suit === "locomotive" || suit === pending.color);
-    return `<button class="train-face hand-card" data-suit="${suit}" style="--card:${suits[suit]}" ${eligible ? "" : "disabled"}
-      aria-pressed="${selected > 0}" aria-label="${title(suit)}, ${cards.length} owned, ${selected} selected">
-      ${face(suit, `<b class="owned-count">×${cards.length}</b>`)}<span class="selected-count">${selected} selected</span></button>`;
+    const controls = selected && eligible ? `<button type="button" class="quantity minus" data-step="-1" data-color="${suit}" aria-label="Remove one ${suit}">−</button>
+      <button type="button" class="quantity plus" data-step="1" data-color="${suit}" aria-label="Add one ${suit}" ${selected >= cards.length ? "disabled" : ""}>+</button>` : "";
+    return `<div class="hand-suit"><button class="train-face hand-card" data-suit="${suit}" style="--card:${suits[suit]}" ${eligible ? "" : "disabled"}
+      aria-pressed="${selected > 0}" aria-label="${title(suit)}, ${unlimited ? "unlimited" : cards.length + " owned"}, ${selected} selected">
+      ${face(suit, `<b class="owned-count">${unlimited ? "∞" : "×" + cards.length}</b>`)}<span class="selected-count">${selected} selected</span></button>${controls}</div>`;
   }).join("");
   const count = s.hand.objectives.length;
-  return `<div class="section-heading"><h2>Your cards</h2><span>${s.hand.trainCards.length} train cards</span></div>
+  return `<div class="section-heading"><h2>Your cards</h2><span>${unlimited ? "Unlimited" : s.hand.trainCards.length} train cards</span></div>
     <div class="hand-cards">${grouped}<button class="train-face hand-card ticket-wallet" data-do="view-tickets" aria-label="View your tickets (${count})" ${count ? "" : "disabled"}>
       <span class="face-title">Tickets</span><b class="owned-count">×${count}</b>
       <svg viewBox="0 0 72 36" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5">

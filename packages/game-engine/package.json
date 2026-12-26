@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./maps": "./src/maps/index.ts"
+    "./maps": "./src/maps/index.ts",
+    "./scoring": "./src/scoring.ts"
   },
   "scripts": {
     "test": "bun test"

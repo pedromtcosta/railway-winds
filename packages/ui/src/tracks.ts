@@ -1,4 +1,5 @@
 import type { Route, RouteType } from "@railway-winds/game-engine";
+import { europeMap } from "@railway-winds/game-engine/maps";
 import { cities, type Point } from "./europe";
 
 /** Dimensions of the common train space and its regular outline. */
@@ -106,7 +107,11 @@ export function layTracks(routes: readonly Route[]) {
         const space = curve.spaceAt(margin + gap + length / 2 + i * (length + gap));
         return { ...space, ...offset(space, lane) };
       });
-      return { route, from: a, start, control: mid, end, to: b, spaces };
+      const path = `M${a.x},${a.y} L${start.x},${start.y} Q${mid.x},${mid.y} ${end.x},${end.y} L${b.x},${b.y}`;
+      return { route, from: a, start, control: mid, end, to: b, spaces, path };
     });
   });
 }
+
+/** Shared board geometry, including the exact curve of each parallel lane. */
+export const europeTracks = layTracks(europeMap.routes);

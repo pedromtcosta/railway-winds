@@ -9,6 +9,8 @@ import { esc, suggest, suitOf, suits } from "../src/cards";
 import { highlightedTickets } from "../src/ticket-hand";
 import { revealCards, tunnelDecision, turnCue } from "../src/turn-events";
 import { objectiveOverlay } from "../src/objective-overlay";
+import { scoreSheet } from "../src/score-sheet";
+import { europeTracks } from "../src/tracks";
 import type { TableView } from "../src/session-types";
 
 /** Drive the same JSON API as the browser, preserving a distinct seat token and revision for each tab. */
@@ -54,6 +56,7 @@ test("a private browser session enforces opening choices, revision and market ru
   const api = tableApi(), tab = browser(api), outsider = browser(api);
   await tab.open({ mode: "solo" });
   expect((await tab.request("seat", { playerId: "Ada" })).status).toBe(403);
+  expect((await tab.request("practice-cards", { enabled: true, revision: 0 })).status).toBe(403);
   expect((await outsider.request("state")).status).toBe(404);
   expect((await api(new Request("http://127.0.0.1:3000/api/open", {
     method: "POST", headers: { origin: "https://example.com", "content-type": "application/json" }, body: '{"mode":"solo"}',
@@ -427,3 +430,107 @@ test("host and guest browsers join the same table, see private hands, and share 
     relay.close();
   }
 }, 45000);
+
+test("unlimited playground cards pay exact costs, recycle physical discards, and switch off mid-game", async () => {
+  const tab = browser();
+  await tab.open({ mode: "playground", scene: "station" });
+  const initial = tab.view.state;
+  const toggle = async (enabled: boolean) => {
+    expect((await tab.request("practice-cards", { enabled, revision: tab.view.state.revision })).status).toBe(200);
+    await tab.refresh();
+  };
+  await toggle(true);
+  expect(tab.view.unlimitedCards).toBe(true);
+  expect(tab.view.state.trainDeck).toEqual(initial.trainDeck);
+  expect(new Set(tab.view.state.hand.trainCards.map(suitOf)).size).toBe(9);
+  expect((await tab.request("practice-cards", { enabled: false, revision: initial.revision })).status).toBe(409);
+  const pink = tab.view.state.hand.trainCards.filter(c => suitOf(c) === "pink").map(c => c.id);
+  const d = blank();
+  d.task = "station";
+  d.target = "Paris";
+  d.payment = new Set(pink.slice(0, 2));
+  expect(desk(tab.view, d)).toContain('data-do="build-station" disabled');
+  expect(hand(tab.view, d)).toContain('aria-label="Remove one pink"');
+  expect(hand(tab.view, d)).toContain('aria-label="Add one pink"');
+  await expect(tab.play({ type: "buildStation", cityName: "Paris", cardIds: [...d.payment] })).rejects.toThrow();
+  d.task = "route";
+  d.target = "dieppe--paris";
+  expect(desk(tab.view, d)).toContain('data-do="claim" disabled');
+  await expect(tab.play({ type: "buildRoute", routeId: d.target, cardIds: [...d.payment] })).rejects.toThrow();
+  // The same reusable selection can fund another construction after play returns to Ada.
+  await tab.play({ type: "buildStation", cityName: "Paris", cardIds: [pink[0]] });
+  await tab.select("Jules");
+  await tab.play({ type: "purchaseTrainCard", cardId: tab.view.state.visibleTrainCards.find(c => c.type === "locomotive")!.id });
+  await tab.select("Ada");
+  await tab.play({ type: "buildRoute", routeId: "dieppe--paris", cardIds: [pink[0]] });
+  const paid = tab.view.state.discardedTrainCards;
+  expect(paid.map(suitOf)).toEqual(["pink", "pink"]);
+  expect(new Set(paid.map(c => c.id)).size).toBe(2);
+  await toggle(false);
+  expect(tab.view.state.hand.trainCards).toEqual(initial.hand.trainCards);
+  expect(tab.view.state.claimedRoutes).toHaveLength(1);
+  expect(tab.view.state.stations).toHaveLength(1);
+  await tab.close();
+});
+
+test("unlimited tunnel payments still reserve the base and require the exact surcharge", async () => {
+  const tab = browser();
+  await tab.open({ mode: "playground", scene: "tunnel", unlimitedCards: true });
+  const green = tab.view.state.hand.trainCards.filter(c => suitOf(c) === "green").map(c => c.id);
+  const base = green.slice(0, 2);
+  await tab.play({ type: "buildRoute", routeId: "venice--zurich", cardIds: base });
+  expect(tab.view.state.pendingUnderground?.extraCost).toBe(1);
+  // The supply must survive until the claimant resolves the original reveal.
+  expect((await tab.request("practice-cards", { enabled: false, revision: tab.view.state.revision })).status).toBe(400);
+  await expect(tab.play({ type: "resolveUnderground", extraCardIds: green.slice(2, 4) })).rejects.toThrow();
+  await expect(tab.play({ type: "resolveUnderground", extraCardIds: [base[0]] })).rejects.toThrow();
+  await tab.play({ type: "resolveUnderground", extraCardIds: [green[2]] });
+  expect(tab.view.state.claimedRoutes).toHaveLength(1);
+  await tab.close();
+});
+
+test("ticket highlights follow the owner's connected lanes and respect confirmed station loans", async () => {
+  const tab = browser(), d = blank();
+  await tab.open({ mode: "playground", scene: "station" });
+  const s = tab.view.state, playerId = s.playerId;
+  const ticket = { ...s.hand.objectives[0], endpoints: [{ name: "Paris" }, { name: "Amsterdam" }] as const };
+  const selected = { ...s, hand: { ...s.hand, objectives: [ticket] }, claimedRoutes: [
+    { playerId: "Jules", routeId: "brussels--paris" }, { playerId, routeId: "brussels--paris#2" },
+    { playerId, routeId: "amsterdam--brussels" }, { playerId, routeId: "dieppe--paris" },
+  ] };
+  d.ticketView.selected.add(ticket.id);
+  const highlights = highlightedTickets(selected, d);
+  expect(highlights[0].path).toEqual(["brussels--paris#2", "amsterdam--brussels"]);
+  const svg = objectiveOverlay(highlights);
+  for (const id of highlights[0].path) {
+    expect(svg).toContain(`data-ticket-track="${id}" d="${europeTracks.find(t => t.route.id === id)!.path}"`);
+  }
+  expect(svg).not.toContain("<line");
+  // Removing the owner's parallel makes the ticket incomplete until a station borrows the other lane.
+  const broken = { ...selected, claimedRoutes: selected.claimedRoutes.filter(c => c.routeId !== "brussels--paris#2") };
+  expect(objectiveOverlay(highlightedTickets(broken, d))).toContain("<line");
+  const scored = { playerId, stationChoices: [{ cityName: "Paris", routeId: "brussels--paris" }], objectives: [],
+    objectivePoints: 0, routePoints: 0, longestRouteLength: 0, longestRoutePoints: 0, unusedStations: 0, unusedStationPoints: 0, total: 0 };
+  expect(highlightedTickets({ ...broken, scores: [scored] }, d)[0].path).toEqual(["brussels--paris", "amsterdam--brussels"]);
+  await tab.close();
+});
+
+test("the score overlay ranks points ties by completed tickets and shares a rank for a draw", async () => {
+  const tab = browser();
+  await tab.open({ mode: "playground", scene: "blocked" });
+  for (const id of ["Ada", "Jules"]) {
+    await tab.select(id);
+    await tab.play({ type: "passTurn" });
+  }
+  const s = tab.view.state;
+  expect(desk(tab.view, blank())).toContain("View final standings");
+  expect(desk(tab.view, blank())).not.toContain('class="score"');
+  // Give three seats equal points. Two completed a ticket and share first place.
+  const original = s.scores![0];
+  const first = { ...original, playerId: "Jules", objectives: original.objectives.map(t => ({ ...t, completed: true })) };
+  const html = scoreSheet([original, first, { ...first, playerId: "Cy" }], { status: "draw", playerIds: ["Jules", "Cy"] });
+  expect(html).toContain("Draw between Jules &amp; Cy");
+  expect(html.match(/class="score-rank">#1</g)).toHaveLength(2);
+  expect(html).toContain('class="score-rank">#3</span><strong>Ada');
+  await tab.close();
+});

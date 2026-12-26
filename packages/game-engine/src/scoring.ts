@@ -78,6 +78,27 @@ function network(routes: readonly Route[]): Map<string, Step[]> {
   return graph;
 }
 
+/** Find one connection using the fewest physical tracks. The supplied track order breaks ties. */
+export function connectingTracks(routes: readonly Route[], from: string, to: string): RouteId[] {
+  const graph = network(routes);
+  const queue = [from], seen = new Set(queue);
+  const previous = new Map<string, { city: string; id: RouteId }>();
+  for (const city of queue) {
+    if (city === to) {
+      const path: RouteId[] = [];
+      for (let step = previous.get(to); step; step = previous.get(step.city)) path.push(step.id);
+      return path.reverse();
+    }
+    for (const step of graph.get(city) ?? []) {
+      if (seen.has(step.to)) continue;
+      seen.add(step.to);
+      previous.set(step.to, { city, id: step.route.id });
+      queue.push(step.to);
+    }
+  }
+  return [];
+}
+
 /** Group cities joined by a path in this network, visiting each component once. */
 function components(graph: ReadonlyMap<string, Step[]>): Set<string>[] {
   const groups: Set<string>[] = [];
@@ -189,12 +210,19 @@ export interface GameResult {
   readonly playerIds: readonly string[];
 }
 
-/** Compare final points first, then completed ticket counts. Seats still tied share the draw. */
+/** Order the final standings by points, then completed tickets. Equal results share a rank. */
+export function standings(scores: readonly PlayerScore[]) {
+  const rows = scores.map(score => ({ score, completed: score.objectives.filter(ticket => ticket.completed).length, rank: 0 }));
+  rows.sort((a, b) => b.score.total - a.score.total || b.completed - a.completed);
+  for (const [index, row] of rows.entries()) {
+    const prior = rows[index - 1];
+    row.rank = prior?.score.total === row.score.total && prior.completed === row.completed ? prior.rank : index + 1;
+  }
+  return rows;
+}
+
+/** Seats sharing first place share the draw. */
 export function determineResult(scores: readonly PlayerScore[]): GameResult {
-  const highest = Math.max(...scores.map(score => score.total));
-  const leaders = scores.filter(score => score.total === highest)
-    .map(score => ({ id: score.playerId, completed: score.objectives.filter(ticket => ticket.completed).length }));
-  const most = Math.max(...leaders.map(leader => leader.completed));
-  const playerIds = leaders.filter(leader => leader.completed === most).map(leader => leader.id);
+  const playerIds = standings(scores).filter(row => row.rank === 1).map(row => row.score.playerId);
   return Object.freeze({ status: playerIds.length === 1 ? "winner" : "draw", playerIds: Object.freeze(playerIds) });
 }
