@@ -1,0 +1,351 @@
+import type { GameAction, Receipt } from "@railway-winds/connection";
+import type { TrainCard } from "@railway-winds/game-engine";
+import { available, esc, routeName, suggest, suitOf, suits, title, trainArt, type Suit } from "./cards";
+import { blank, desk, freshTurn, lobby, market, routeFor, routes, stationCost } from "./desk";
+import { flyCard, paintPieces, soundControl } from "./table-motion";
+import type { TableView } from "./session-types";
+import type { Scene } from "./scenes";
+
+const panel = document.querySelector<HTMLElement>("#desk")!, shelf = document.querySelector<HTMLElement>("#market")!;
+const notice = document.querySelector<HTMLElement>("#notice")!, board = document.querySelector<SVGSVGElement>("#board")!;
+const dialog = document.querySelector<HTMLDialogElement>("#setup")!, form = document.querySelector<HTMLFormElement>("#setup-form")!;
+const training = location.pathname === "/playground", storage = "railway-session-" + (training ? "practice" : "game");
+let key = sessionStorage.getItem(storage) ?? "";
+let view: TableView | undefined;
+let draft = blank();
+let busy = false;
+let polling = false;
+let noticeTimer: ReturnType<typeof setTimeout>;
+
+/** Announce move results and validation feedback without interrupting the table. */
+function tell(message: string, error = false) {
+  clearTimeout(noticeTimer);
+  notice.textContent = message;
+  notice.classList.toggle("error", error);
+  notice.classList.toggle("visible", Boolean(message));
+  noticeTimer = setTimeout(() => notice.classList.remove("visible"), error ? 9000 : 5500);
+}
+/** Call the loopback service with the capability for this browser tab. */
+async function request<T>(path: string, body?: unknown, token = key): Promise<T> {
+  const res = await fetch("/api/" + path, {
+    method: body === undefined ? "GET" : "POST", cache: "no-store",
+    headers: { "Authorization": "Bearer " + token, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+  const data = await res.json();
+  if (!res.ok) throw Object.assign(new Error(data.error ?? "Could not reach the local table."), { status: res.status });
+  return data;
+}
+/** Refresh the desk and market without rebuilding the atlas or losing its zoom. */
+function render() {
+  panel.innerHTML = view ? desk(view, draft) : lobby();
+  shelf.hidden = !view;
+  if (view) shelf.innerHTML = market(view.state, view.connected);
+  board.querySelectorAll(".targeted").forEach(el => el.classList.remove("targeted"));
+  if (draft.target) board.querySelector(`[data-${draft.task === "route" ? "route" : "city"}="${CSS.escape(draft.target)}"]`)?.classList.add("targeted");
+  board.classList.toggle("playable", Boolean(view?.connected && freshTurn(view.state)));
+}
+/** Exclude cards reserved for a tunnel and suits that cannot cover its surcharge. */
+function remaining() {
+  const pending = view?.state.pendingUnderground, base = new Set(pending?.baseCards.map(c => c.id));
+  return view!.state.hand.trainCards.filter(c => !base.has(c.id) &&
+    (!pending || c.type === "locomotive" || suitOf(c) === pending.color));
+}
+/** Open the selected city or physical track and offer a legal payment from this hand. */
+function selectBuild(task: "route" | "station", target: string) {
+  if (!view || !freshTurn(view.state)) return;
+  const s = view.state;
+  if (task === "station" && (stationCost(view) === undefined || s.stations.some(st => st.city.name === target))) {
+    tell("Choose an unoccupied city with a station available.", true);
+    return;
+  }
+  const route = task === "route" ? routeFor(target) : undefined;
+  if (route && !available(route, s, routes)) {
+    tell("This track is unavailable to your seat.", true);
+    return;
+  }
+  draft.task = task;
+  draft.target = target;
+  draft.tab = "turn";
+  const cost = route?.length ?? (task === "station" && target ? stationCost(view) : 0) ?? 0;
+  draft.payment = new Set(suggest(s.hand.trainCards, cost, route?.color ?? "grey", route?.type === "ferry" ? route.requiredLocomotives : 0));
+  render();
+}
+/** Update the private desk and animate only newly committed pieces and market replacements. */
+function update(next: TableView, previous?: TableView) {
+  view = next;
+  draft = blank();
+  const s = next.state;
+  if (s.pendingUnderground) {
+    const p = s.pendingUnderground;
+    draft.payment = new Set(suggest(remaining(), p.extraCost, p.color));
+  }
+  paintPieces(s, previous?.state);
+  render();
+  const previousOffer = previous?.state.playerId === s.playerId ? previous.state.hand : undefined;
+  const oldTickets = new Set([...(previousOffer?.objectives ?? []), ...(previousOffer?.offeredObjectives ?? [])].map(c => c.id));
+  panel.querySelectorAll<HTMLInputElement>("[data-ticket]").forEach((input, i) => {
+    if (oldTickets.has(input.dataset.ticket!)) return;
+    const ticket = input.closest<HTMLElement>(".ticket")!;
+    ticket.style.animationDelay = i * 55 + "ms";
+    ticket.classList.add("deal-in");
+  });
+  if (previous) {
+    const old = new Set(previous.state.visibleTrainCards.map(c => c.id));
+    shelf.querySelectorAll<HTMLElement>("[data-buy]").forEach(el => { if (!old.has(el.dataset.buy!)) el.classList.add("deal-in"); });
+  }
+}
+/** Remove this tab’s local reference after leaving or losing its session. */
+function forget() {
+  key = "";
+  view = undefined;
+  draft = blank();
+  sessionStorage.removeItem(storage);
+  paintPieces();
+  render();
+}
+/** Create the new session before releasing an existing practice table. */
+async function open(input: Record<string, unknown>) {
+  const old = key;
+  const result = await request<{ key: string; view: TableView; }>("open", input);
+  key = result.key;
+  sessionStorage.setItem(storage, key);
+  paintPieces();
+  update(result.view);
+  if (old) await request("close", {}, old).catch(() => { });
+  if (dialog.open) dialog.close();
+  const scene = view?.scene;
+  if (scene === "station") selectBuild("station", "Paris");
+  if (scene === "parallel") selectBuild("route", "dieppe--london#2");
+  if (scene === "recycle") tell("Draw blind twice to use the last card and reshuffle the discards.");
+  if (scene === "tunnel" || scene === "failedTunnel") selectBuild("route", "venice--zurich");
+  if (scene === "ferry") selectBuild("route", "dieppe--london");
+  if (scene === "market") tell("Take a colored card to trigger a three-locomotive market reset.");
+  if (scene === "endgame") tell("Play the two final turns, then decide which track to borrow at Paris.");
+  if (view?.mode === "host") {
+    draft.tab = "table";
+    render();
+    tell("Your table is open. Copy each private invitation below.");
+  }
+}
+function cardMessage(card?: TrainCard) { return card ? title(suitOf(card)) : "Train card"; }
+/** Submit one command at the revision on screen. Only accepted moves trigger audiovisual feedback. */
+async function play(action: GameAction, source?: HTMLElement) {
+  if (!view) return;
+  const before = view, geometry = source?.getBoundingClientRect();
+  const { view: next, receipt } = await request<{ view: TableView; receipt: Receipt; }>("play", {
+    id: crypto.randomUUID(), revision: before.state.revision, action,
+  });
+  update(next, before);
+  const outcome = receipt.route;
+  if (outcome) {
+    const reveal = outcome.revealed.length ? " · Revealed " + outcome.revealed.map(c => title(suitOf(c))).join(", ") : "";
+    const status = { built: "Connection built", unaffordable: "Cannot pay surcharge · turn ended", declined: "Claim declined", "payment-required": "Extra payment required" };
+    tell(status[outcome.status] + " · " + routeName(outcome.route) + reveal);
+  } else if (geometry && ["drawTrainCard", "purchaseTrainCard", "drawObjectives"].includes(action.type)) {
+    const old = new Set(before.state.hand.trainCards.map(c => c.id));
+    const card = action.type === "purchaseTrainCard" ? before.state.visibleTrainCards.find(c => c.id === action.cardId) :
+      next.state.playerId === before.state.playerId ? next.state.hand.trainCards.find(c => !old.has(c.id)) : undefined;
+    const tickets = action.type === "drawObjectives";
+    const target = next.state.playerId === before.state.playerId ? panel.querySelector(tickets ? ".ticket-list" : "#hand") :
+      panel.querySelector('[data-seat="' + CSS.escape(before.state.playerId) + '"]');
+    if (target) flyCard(geometry, target, tickets ? "Objectives" : `<b>${cardMessage(card)}</b>${trainArt}`, card ? suits[suitOf(card)] : "#d6dec9", action.type === "drawTrainCard" && !!card);
+    tell(tickets ? "Choose which objectives to keep." : before.state.playerId + " drew " + (card ? cardMessage(card).toLowerCase() : "a train card") + ".");
+  } else if (action.type === "buildStation") tell("Station built in " + action.cityName + ".");
+  else if (action.type === "replaceObjectives") tell("Exchange complete. Choose at least two objectives to keep.");
+  else if (action.type === "keepObjectives") tell(action.ids.length + " objectives kept.");
+  else if (action.type === "passTurn") tell("Turn passed.");
+}
+/** Prevent duplicate submissions and restore a newer host snapshot after a stale move. */
+async function run(work: () => Promise<void>) {
+  if (busy) return;
+  busy = true;
+  document.body.classList.add("working");
+  panel.setAttribute("aria-busy", "true");
+  try { await work(); } catch (error) {
+    if (key) try {
+      const latest = await request<TableView>("state");
+      if (!view || latest.state.revision !== view.state.revision || latest.connected !== view.connected) update(latest, view);
+    } catch { }
+    const message = error instanceof Error ? error.message : "Could not complete this move.";
+    if (dialog.open) {
+      const feedback = form.querySelector("[role=alert]");
+      if (feedback) feedback.textContent = message;
+    }
+    tell(message, true);
+  } finally {
+    busy = false;
+    document.body.classList.remove("working");
+    panel.removeAttribute("aria-busy");
+  }
+}
+/** Ask for the seats and relay, a private invitation, or confirmation before closing a table. */
+function showSetup(mode: "host" | "guest" | "leave") {
+  form.dataset.mode = mode;
+  const fields = mode === "host" ? `<label class="field">Seating order (host first)<input name="players" required placeholder="Ada, Jules" maxlength="180"></label>
+    <label class="field">Nostr relay<input name="relay" required placeholder="wss://your-relay.example"></label>`:
+    mode === "guest" ? `<label class="field">Private seat invitation<textarea name="invite" required rows="5" placeholder="Paste the invitation from your host"></textarea></label>` :
+      `<p>${view?.mode === "host" ? "Ending this game disconnects the invited players." : "This closes the table on this machine."}</p>`;
+  const label = mode === "host" ? "Host a table" : mode === "guest" ? "Join a table" : view?.mode === "host" ? "End hosted game" : "Leave table";
+  form.innerHTML = `<h2>${label}</h2>${fields}<p role="alert"></p><div class="action-row"><button class="primary" type="submit">${label}</button><button type="button" class="action" data-do="cancel">Cancel</button></div>`;
+  dialog.showModal();
+}
+form.onsubmit = e => {
+  e.preventDefault();
+  void run(async () => {
+    const data = new FormData(form), mode = form.dataset.mode;
+    const feedback = form.querySelector<HTMLElement>("[role=alert]")!;
+    if (mode !== "leave") feedback.textContent = "Connecting to the signaling relay…";
+    if (mode === "leave") {
+      await request("close", {});
+      forget();
+      dialog.close();
+      return;
+    }
+    if (mode === "host") await open({ mode, players: String(data.get("players")).split(",").map(p => p.trim()), relayUrl: String(data.get("relay")).trim() });
+    else {
+      let invite;
+      try { invite = JSON.parse(String(data.get("invite"))); } catch { throw new Error("Paste the complete JSON invitation from your host."); }
+      await open({ mode: "guest", invite });
+    }
+  });
+};
+/** Map UI commands to the connection layer's typed actions. */
+async function command(name: string, el: HTMLElement) {
+  if (name === "cancel") {
+    dialog.close();
+    return;
+  }
+  if (name === "solo") {
+    await open({ mode: "solo" });
+    return;
+  }
+  if (name === "host" || name === "guest" || name === "leave") {
+    showSetup(name);
+    return;
+  }
+  if (!view) return;
+  const s = view.state;
+  if (name === "route" || name === "station") {
+    selectBuild(name, "");
+    return;
+  }
+  if (name === "back") {
+    draft = blank();
+    render();
+    return;
+  }
+  if (name === "restart") {
+    await open({ mode: "playground", scene: view.scene });
+    return;
+  }
+  if (name.startsWith("copy-")) {
+    const invite = view.invites?.[Number(name.slice(5))];
+    if (invite) {
+      const value = JSON.stringify(invite[1]);
+      try {
+        await navigator.clipboard.writeText(value);
+        tell("Private invitation copied for " + invite[0] + ".");
+      }
+      catch {
+        form.innerHTML = '<h2>Copy private invitation</h2><textarea readonly rows="5"></textarea><button class="action" type="button" data-do="cancel">Done</button>';
+        form.querySelector("textarea")!.value = value;
+        dialog.showModal();
+        form.querySelector("textarea")!.select();
+      }
+    }
+    return;
+  }
+  switch (name) {
+    case "blind": return play({ type: "drawTrainCard" }, el);
+    case "buy": return play({ type: "purchaseTrainCard", cardId: el.dataset.buy! }, el);
+    case "objectives": return play({ type: "drawObjectives" }, shelf.querySelector<HTMLElement>(".tickets-back") ?? el);
+    case "keep": return play({ type: "keepObjectives", ids: [...draft.tickets] });
+    case "exchange": return play({ type: "replaceObjectives", ids: [...draft.tickets] });
+    case "claim": return play({ type: "buildRoute", routeId: draft.target, cardIds: [...draft.payment] });
+    case "build-station": return play({ type: "buildStation", cityName: draft.target, cardIds: [...draft.payment] });
+    case "extra": case "decline": return play({ type: "resolveUnderground", extraCardIds: name === "extra" ? [...draft.payment] : null });
+    case "pass": if (s.canPass) return play({ type: "passTurn" }); break;
+    case "loans": return play({ type: "chooseStationRoutes", choices: [...draft.loans].filter(([, id]) => id).map(([cityName, routeId]) => ({ cityName, routeId })) });
+  }
+}
+document.addEventListener("click", e => {
+  const el = (e.target as Element).closest<HTMLElement>("button,[data-route],[data-city],[data-track-line]");
+  if (!el || busy || el.matches(":disabled")) return;
+  if (el.dataset.do || el.dataset.buy) {
+    void run(() => command(el.dataset.do ?? "buy", el));
+    return;
+  }
+  if (!view) return;
+  if (el.dataset.tab) {
+    draft.tab = el.dataset.tab as typeof draft.tab;
+    render();
+    return;
+  }
+  if (el.dataset.suit) {
+    const cards = remaining().filter(c => suitOf(c) === el.dataset.suit as Suit);
+    const next = cards.find(c => !draft.payment.has(c.id));
+    if (next) draft.payment.add(next.id); else for (const c of cards) draft.payment.delete(c.id);
+    render();
+    return;
+  }
+  if (el.dataset.route || el.dataset.trackLine) selectBuild("route", el.dataset.route ?? el.dataset.trackLine!);
+  else if (el.dataset.city) selectBuild("station", el.dataset.city);
+});
+panel.addEventListener("change", e => {
+  if (busy) return;
+  const el = e.target as HTMLInputElement;
+  if (el.id === "scene") {
+    void run(() => open({ mode: "playground", scene: el.value as Scene }));
+    return;
+  }
+  if (el.id === "target" && draft.task) selectBuild(draft.task, el.value);
+  if (el.dataset.ticket) {
+    if (el.checked) draft.tickets.add(el.dataset.ticket); else draft.tickets.delete(el.dataset.ticket);
+    render();
+    panel.querySelector<HTMLInputElement>('[data-ticket="' + CSS.escape(el.dataset.ticket) + '"]')?.focus();
+  }
+  if (el.dataset.loan) draft.loans.set(el.dataset.loan, el.value);
+});
+/** Restore this tab's seat after refresh; network guests receive only their own periodic snapshots. */
+export async function startTable() {
+  soundControl();
+  document.querySelector(`.mode-nav a[href="${training ? "/playground" : "/"}"]`)?.setAttribute("aria-current", "page");
+  panel.innerHTML = "<p class='loading'>Opening table…</p>";
+  if (key) try { update(await request<TableView>("state")); } catch (error) {
+    if ((error as { status?: number; }).status === 404) forget();
+    else {
+      tell("Could not reach the local table. Refresh to reconnect.", true);
+      return;
+    }
+  }
+  if (!view) {
+    if (training) {
+      await run(() => open({ mode: "playground", scene: "free" }));
+      if (!view) panel.innerHTML = '<div class="lobby"><h2>Playground unavailable</h2><p>Check that the local Bun server is running.</p><a href="/playground">Retry playground</a></div>';
+    } else render();
+  }
+  setInterval(async () => {
+    if (polling || busy || !view || !["host", "guest"].includes(view.mode)) return;
+    polling = true;
+    const token = key;
+    try {
+      const next = await request<TableView>("state", undefined, token);
+      if (!busy && token === key && view && (next.state.revision > view.state.revision || next.connected !== view.connected)) {
+        const tab = draft.tab;
+        const waiting = next.state.playerId !== next.state.currentPlayerId && next.state.playerId !== next.state.openingPlayerId;
+        update(next, view);
+        if (waiting && next.state.phase !== "finished" && tab !== "turn") {
+          draft.tab = tab;
+          render();
+        }
+      }
+    } catch (error) {
+      if (token === key && !busy && (error as { status?: number; }).status === 404) {
+        forget();
+        tell("The local table has ended.", true);
+      }
+    }
+    finally { polling = false; }
+  }, 850);
+}

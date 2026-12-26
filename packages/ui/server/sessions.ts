@@ -1,0 +1,122 @@
+import { hostGame, joinGame, Table, type GameAction, type PeerOptions, type PlayerState, type Receipt } from "@railway-winds/connection";
+import { actingSeat, practice } from "./practice";
+import { scenes, type Scene } from "../src/scenes";
+import type { TableView } from "../src/session-types";
+
+/** One private browser session backed by a local engine or a network seat. */
+interface Session {
+  view(): TableView;
+  play(action: GameAction, id: string): Receipt | Promise<Receipt>;
+  close(): void | Promise<void>;
+}
+
+/** Accept WebSocket relays supported by the connection layer. */
+function relay(value: unknown) {
+  if (typeof value !== "string" || !["ws:", "wss:"].includes(new URL(value).protocol)) throw new Error("Enter a WebSocket relay URL.");
+  return value;
+}
+
+/** Create a loopback API with an independent capability for every game or playground. */
+export function tableApi() {
+  interface Command {
+    revision: number;
+    action: string;
+    receipt: Promise<Receipt>;
+  }
+  const sessions = new Map<string, { seat: Session; commands: Map<string, Command>; busy: boolean; }>();
+  async function open(input: Record<string, unknown>): Promise<Session> {
+    if (input.mode === "solo" || input.mode === "playground") {
+      const mode = input.mode;
+      const scene = input.scene ?? "free";
+      if (typeof scene !== "string" || !Object.hasOwn(scenes, scene)) throw new Error("Unknown practice scenario.");
+      const name = mode === "solo" ? "You" : "Ada";
+      const table = mode === "solo" ? new Table([name]) : practice(scene as Scene);
+      const board = table.board;
+      function state(): PlayerState {
+        const first = table.state(name);
+        const actor = actingSeat(first);
+        return first.playerId === actor ? first : table.state(actor);
+      }
+      return {
+        view: () => ({
+          mode, scene: mode === "playground" ? scene as Scene : undefined, state: state(),
+          rules: { stationRules: board.stationRules, endgame: board.endgame }, connected: true
+        }),
+        play: (action, id) => table.submit(state().playerId, { action, id, revision: table.revision }), close() { },
+      };
+    }
+    const peerOptions: Partial<PeerOptions> = {};
+    if (Bun.env.RAILWAY_ICE_SERVERS) peerOptions.iceServers = JSON.parse(Bun.env.RAILWAY_ICE_SERVERS);
+    let seat: Awaited<ReturnType<typeof hostGame | typeof joinGame>>;
+    const mode = input.mode;
+    if (mode === "host") {
+      if (!Array.isArray(input.players) || input.players.length < 2 || input.players.length > 5 ||
+        !input.players.every(p => typeof p === "string" && p.trim().length && p.length <= 32)) {
+        throw new Error("Enter two to five player names in seating order.");
+      }
+      const players: string[] = input.players.map(p => p.trim());
+      seat = await hostGame({ players, hostId: players[0], relayUrl: relay(input.relayUrl), peerOptions });
+    } else if (mode === "guest") {
+      const invite = input.invite;
+      if (!invite || typeof invite !== "object" || !("seatSecret" in invite) || typeof invite.seatSecret !== "string" ||
+        !("hostPublicKey" in invite) || typeof invite.hostPublicKey !== "string" || !("relayUrl" in invite)) throw new Error("Paste a private seat invitation.");
+      seat = await joinGame({ seatSecret: invite.seatSecret, hostPublicKey: invite.hostPublicKey, relayUrl: relay(invite.relayUrl) }, peerOptions);
+    } else throw new Error("Unknown table mode.");
+    const { stationRules, endgame } = seat.board;
+    return {
+      view: () => ({
+        mode, state: seat.state, rules: { stationRules, endgame },
+        connected: "connected" in seat ? seat.connected : true, invites: "invites" in seat ? [...seat.invites] : undefined
+      }),
+      play: (action, id) => seat.play(action, id), close: () => seat.close()
+    };
+  }
+  return async (request: Request) => {
+    const url = new URL(request.url);
+    const origin = request.headers.get("origin");
+    if (!["localhost", "127.0.0.1"].includes(url.hostname) || (origin && origin !== url.origin) ||
+      request.headers.get("sec-fetch-site") === "cross-site") return new Response(null, { status: 403 });
+    const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
+    try {
+      const posting = request.method === "POST";
+      if (posting && !request.headers.get("content-type")?.startsWith("application/json")) return json({ error: "Expected JSON." }, 415);
+      if (posting && url.pathname === "/api/open") {
+        const session = await open(await request.json());
+        const key = crypto.randomUUID();
+        sessions.set(key, { seat: session, commands: new Map(), busy: false });
+        return json({ key, view: session.view() });
+      }
+      const key = request.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
+      const entry = sessions.get(key);
+      if (!entry) return json({ error: "This local session has ended." }, 404);
+      const session = entry.seat;
+      if (request.method === "GET" && url.pathname === "/api/state") return json(session.view());
+      if (posting && url.pathname === "/api/play") {
+        const { revision, action, id } = await request.json();
+        if (typeof id !== "string" || !id || id.length > 128) return json({ error: "Invalid move ID." }, 400);
+        const signature = JSON.stringify(action);
+        const earlier = entry.commands.get(id);
+        if (earlier) {
+          if (earlier.action !== signature || earlier.revision !== revision) return json({ error: "Move ID already used." }, 409);
+          return json({ receipt: await earlier.receipt, view: session.view() });
+        }
+        if (entry.busy || revision !== session.view().state.revision) return json({ error: "The table changed. Review the current turn." }, 409);
+        entry.busy = true;
+        const receipt = Promise.resolve().then(() => session.play(action, id));
+        entry.commands.set(id, { revision, action: signature, receipt });
+        try {
+          return json({ receipt: await receipt, view: session.view() });
+        } catch (error) {
+          entry.commands.delete(id);
+          throw error;
+        } finally { entry.busy = false; }
+      }
+      if (posting && url.pathname === "/api/close") {
+        sessions.delete(key);
+        await session.close();
+        return json({});
+      }
+      return json({ error: "Unknown table operation." }, 404);
+    } catch (error) { return json({ error: error instanceof Error ? error.message : "Table operation failed." }, 400); }
+  };
+}

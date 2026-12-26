@@ -26,6 +26,7 @@
       "name": "@railway-winds/ui",
       "version": "0.0.0",
       "dependencies": {
+        "@railway-winds/connection": "workspace:*",
         "@railway-winds/game-engine": "workspace:*",
         "d3-geo": "3.1.2",
         "delaunator": "5.1.0",

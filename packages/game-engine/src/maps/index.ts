@@ -1,1 +1,1 @@
-export { europeMap } from "./europe";
+export { europeMap, europeObjectives } from "./europe";

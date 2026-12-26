@@ -98,7 +98,7 @@ export function trackSpaces({ route, spaces }: Track) {
 /** Render the engine's tracks behind the station labels. */
 function railways() {
   const lines = tracks.map(({ route, from, start, control, end, to }) =>
-    `<path class="track-line ${route.type}" d="M${from.x},${from.y} L${start.x},${start.y}
+    `<path data-track-line="${route.id}" class="track-line ${route.type}" d="M${from.x},${from.y} L${start.x},${start.y}
       Q${control.x},${control.y} ${end.x},${end.y} L${to.x},${to.y}"/>`).join("");
   return lines + tracks.map(trackSpaces).join("");
 }

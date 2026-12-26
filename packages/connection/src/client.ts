@@ -85,6 +85,8 @@ export async function joinGame(invite: SeatInvite, peerOptions?: Partial<PeerOpt
   }
 
   return {
+    /** Whether this seat can still exchange moves with its host. */
+    get connected() { return !closed && channel.readyState === "open"; },
     /** Last personalized state pushed by the host. */
     get state() { return structuredClone(state); },
     /** Board configuration sent when the channel opened. */

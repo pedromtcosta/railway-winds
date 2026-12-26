@@ -1,3 +1,4 @@
+import { startTable } from "./table-app";
 import { europeMap } from "@railway-winds/game-engine/maps";
 import { drawBoard, spaceSymbol } from "./board";
 import { cities, extent } from "./europe";
@@ -61,16 +62,23 @@ let drag: { id: number; x: number; y: number } | undefined;
 svg.onpointerdown = event => {
   if (!event.isPrimary || event.button !== 0) return;
   drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
-  svg.setPointerCapture(event.pointerId);
+
 };
 svg.onpointermove = event => {
   if (drag?.id !== event.pointerId) return;
+  if (!svg.classList.contains("can-pan") || (drag.x === event.clientX && drag.y === event.clientY)) return;
+  if (!svg.hasPointerCapture(event.pointerId)) {
+    if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 4) return;
+    svg.setPointerCapture(event.pointerId);
+  }
   center.x -= (event.clientX - drag.x) / pixelScale;
   center.y -= (event.clientY - drag.y) / pixelScale;
   drag.x = event.clientX;
   drag.y = event.clientY;
   updateView();
 };
+svg.onpointerleave = event => { if (!svg.hasPointerCapture(event.pointerId)) drag = undefined; };
+svg.onpointerup = svg.onpointercancel = () => { drag = undefined; };
 svg.onlostpointercapture = () => { drag = undefined; };
 svg.onkeydown = event => {
   switch (event.key) {
@@ -102,3 +110,5 @@ fullscreen.onclick = async () => {
 document.addEventListener("fullscreenchange", () => {
   fullscreen.querySelector("span")!.textContent = document.fullscreenElement ? "Exit full screen" : "Full screen";
 });
+
+void startTable();

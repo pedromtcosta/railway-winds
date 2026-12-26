@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#f8f6ef">
   <title>Europe · Railway Winds</title>
   <link rel="stylesheet" href="./src/style.css">
+  <link rel="stylesheet" href="./src/table.css">
 </head>
 <body>
   <header class="masthead">
@@ -19,6 +20,8 @@
       </svg>
       <span>Railway <i>Winds</i></span>
     </div>
+    <nav class="mode-nav" aria-label="Table mode"><a href="/">Game table</a><a href="/playground">Playground</a></nav>
+    <button class="expand" id="sound" type="button" aria-pressed="true">Sound on</button>
     <button class="expand" id="fullscreen" type="button">
       <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 7.5v-4h4m5 0h4v4m0 5v4h-4m-5 0h-4v-4"/></svg>
       <span>Full screen</span>
@@ -37,6 +40,8 @@
         <button id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in">+</button>
       </div>
     </div>
+    <div class="table-layout">
+    <div class="board-column">
     <figure class="atlas">
       <div class="map-window">
         <svg id="board" tabindex="0" role="img" aria-labelledby="map-title map-description" viewBox="0 0 1440 790"></svg>
@@ -57,6 +62,12 @@
         <a class="attribution" href="https://www.naturalearthdata.com/">Natural Earth</a>
       </figcaption>
     </figure>
+    <section id="market" aria-label="Card market" hidden></section>
+    </div>
+    <aside id="desk" aria-label="Player desk"></aside>
+    </div>
+    <div id="notice" role="status" aria-live="polite"></div>
+    <dialog id="setup"><form id="setup-form"></form></dialog>
   </main>
   <script type="module" src="./src/main.ts"></script>
 </body>
