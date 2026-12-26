@@ -1,6 +1,6 @@
 # Railway Winds connection
 
-Each player runs Bun locally. The host chooses the seating order and owns the game engine. Each guest gets a private invitation for a single seat. The invitation includes the relay address, the host's session public key, and a disposable seat secret. Anyone holding the invitation can play that seat.
+Each player runs Bun locally. The host chooses the seating order and owns the game engine. Each guest gets a private invitation for a single seat. The invitation includes the relay address, the host's session public key, and a disposable seat secret. The first player to accept claims that seat. The host then retires the invitation and binds the seat to the accepting guest’s reconnect key. Share each unused invitation privately.
 
 ## Try a table
 
@@ -10,7 +10,7 @@ Run `bun install --frozen-lockfile` at the repository root on each machine. The 
 bun run packages/connection/examples/table.ts host <relay-url> Ana Ben Cy
 ```
 
-Ana plays on the host. Send Ben and Cy their respective printed invitations privately. Each guest runs the following command and pastes their invitation when prompted.
+Ana plays on the host. Send Ben and Cy their respective printed invitations privately. Each guest runs the following command and pastes their invitation when prompted. Keep the private reconnect credential printed by the guest terminal. Paste that credential at the same prompt to return.
 
 ```sh
 bun run packages/connection/examples/table.ts join
@@ -34,4 +34,4 @@ Import `hostGame`, `joinGame`, and `GameAction` from `@railway-winds/connection`
 
 Pass a host's display name in `hostGame({ …, displayName })` or a guest's in `joinGame(invite, peerOptions, displayName)`. The `room` snapshot includes each seat's name, connection status and arrival count. Changes to the room notify `onChange` listeners and leave the game revision intact. Use `setDisplayName(name)` on a seat handle to update its name during play.
 
-Keep the host running for the duration of the game. A guest can join again with the same invite and receive the current hand, remaining picks and pending decisions. For a move whose acknowledgment might be lost, generate a command ID before sending and reuse it with the same action on reconnect. The host returns the original receipt. Closing the host ends the in-memory session.
+Keep the host running for the duration of the game. A guest can call `joinGame(guest.reconnect)` to resume their hand and pending decisions. To survive an interrupted first join, save the credential from `createReconnect(invite)` locally before calling `joinGame(invite, peerOptions, displayName, credential.reconnectSecret)`. The host can revoke guest access and issue a replacement with `host.reissueInvite(playerId)`. In the host terminal, enter `reinvite <player ID>`. Host and guest must both use the single-use invitation protocol. For a move whose acknowledgment might be lost, generate a command ID before sending and reuse it with the same action on reconnect. The host returns the original receipt. Closing the host ends the in-memory session.

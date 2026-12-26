@@ -1,6 +1,6 @@
 # Railway Winds desktop table
 
-Start the local server from the repository root.
+Use Bun 1.5.0 on each player’s machine. Start the local server from the repository root.
 
 ```sh
 bun install --frozen-lockfile
@@ -33,7 +33,7 @@ At the end of the game, click a highlighted opponent’s connection beside your 
 
 After station choices are settled, **Final standings** opens over the board. Expand a player to inspect their score and tickets. **View final standings** reopens the results.
 
-Keep the local Bun processes running. Refreshing the same browser tab restores its session. A guest can also rejoin a running host with their invitation. Ending the hosted game or stopping its Bun process ends the in-memory game. See the [connection guide](../connection/README.md) for STUN and TURN configuration with `RAILWAY_ICE_SERVERS`.
+Keep the local Bun processes running. Refreshing the same browser tab restores its session. An invitation is consumed when the first guest connects. Choose **Rejoin table** in the accepting tab to return. You can also paste the original invitation again in the browser profile where you accepted it. That browser keeps a separate private reconnect key in local storage. Clearing its site data removes that key. The host can choose **Replace invite** to disconnect a seat, revoke its reconnect key and copy a fresh invitation for the same hand. Ending the hosted game or stopping its Bun process ends the in-memory game. See the [connection guide](../connection/README.md) for STUN and TURN configuration with `RAILWAY_ICE_SERVERS`.
 
 ## Playground
 

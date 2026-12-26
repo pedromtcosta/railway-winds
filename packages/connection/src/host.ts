@@ -30,12 +30,19 @@ export async function hostGame(options: {
   })) };
   const host = identity();
   const invites = new Map<string, SeatInvite>();
-  const seats = new Map<string, string>();
-  for (const player of players) {
-    if (player === hostId) continue;
+  interface SeatAccess { player: string; inviteKey: string; reconnectKey?: string; }
+  const seats = new Map<string, SeatAccess>();
+  function issueInvite(player: string) {
     const guest = identity();
-    seats.set(guest.pubkey, player);
+    seats.set(player, { player, inviteKey: guest.pubkey });
     invites.set(player, { relayUrl, hostPublicKey: host.pubkey, seatSecret: Buffer.from(guest.secret).toString("hex") });
+  }
+  for (const player of players) if (player !== hostId) issueInvite(player);
+  function authors() {
+    return [...seats.values()].flatMap(s => s.reconnectKey ? [s.inviteKey, s.reconnectKey] : [s.inviteKey]);
+  }
+  function availableKey(key: string | undefined): key is string {
+    return !!key && /^[a-f0-9]{64}$/.test(key) && key !== host.pubkey && !authors().includes(key);
   }
   type Link = ReturnType<typeof createPeer>;
   const pending = new Map<string, Link>();
@@ -55,12 +62,25 @@ export async function hostGame(options: {
     updates.dispatchEvent(new Event("change"));
   }
 
-  /** Edit only the identity bound to the calling seat. */
+  const profileTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const queuedNames = new Map<string, string>();
+
+  /** Publish the first change immediately and at most one latest value per seat per second thereafter. */
   function rename(player: string, value: unknown) {
     const member = room.members.find(m => m.id === player)!;
     const name = profileName(value);
-    if (member.displayName === name) return;
+    if (profileTimers.has(player)) {
+      queuedNames.set(player, name);
+      return;
+    }
+    if (member.displayName === name || closed) return;
     member.displayName = name;
+    profileTimers.set(player, setTimeout(() => {
+      profileTimers.delete(player);
+      const latest = queuedNames.get(player);
+      queuedNames.delete(player);
+      if (latest !== undefined) rename(player, latest);
+    }, 1000));
     publishRoom();
   }
 
@@ -86,8 +106,18 @@ export async function hostGame(options: {
 
   /** Complete a new handshake before replacing that player's existing channel. */
   async function accept(sender: string, offer: Signal) {
-    const player = seats.get(sender);
-    if (closed || player === undefined || offer.type !== "offer") return;
+    if (closed || offer.type !== "offer") return;
+    const seat = [...seats.values()].find(s => sender === s.inviteKey || sender === s.reconnectKey);
+    if (!seat) return;
+    const claiming = sender === seat.inviteKey;
+    const nextKey = offer.reconnectPublicKey;
+    if (claiming && seat.reconnectKey) {
+      const type = seat.reconnectKey === nextKey ? "use-reconnect" : "redeemed";
+      await mailbox.send(sender, { type, attempt: offer.attempt }).catch(() => {});
+      return;
+    }
+    if (claiming && !availableKey(nextKey)) return;
+    const player = seat.player;
     const member = room.members.find(m => m.id === player)!;
     let name: string | undefined;
     if (offer.displayName !== undefined) {
@@ -120,14 +150,23 @@ export async function hostGame(options: {
         clearTimeout(timer);
         pending.delete(player);
         const old = active.get(player);
-        const arrival = { ...member, displayName: name ?? member.displayName, connected: true, joins: member.joins + (old ? 0 : 1) };
-        const nextRoom = { revision: room.revision + 1, members: room.members.map(m => m === member ? arrival : m) };
+        const arrival = { ...member, connected: true, joins: member.joins + (old ? 0 : 1),
+          displayName: claiming && name !== undefined ? name : member.displayName };
+        const nextRoom = { revision: room.revision + (old ? 0 : 1), members: room.members.map(m => m === member ? arrival : m) };
+        // Recheck at commit time in case another seat registered this key during ICE.
+        if (claiming && !availableKey(nextKey)) { void peer.close(); return; }
         try { send(channel, { type: "welcome", board: table.board, state: table.state(player), room: nextRoom }); }
         catch { void peer.close(); return; }
+        if (claiming && nextKey) {
+          invites.delete(player);
+          seat.reconnectKey = nextKey;
+          mailbox.setAuthors(authors());
+        }
         Object.assign(member, arrival);
         active.set(player, { peer, channel });
         if (old) void old.peer.close();
-        publishRoom(player);
+        else publishRoom(player);
+        if (!claiming && name !== undefined) rename(player, name);
       };
       channel.onMessage.subscribe(raw => {
         if (active.get(player)?.channel !== channel || typeof raw !== "string") return;
@@ -138,6 +177,7 @@ export async function hostGame(options: {
           const command: unknown = JSON.parse(raw);
           id = isRecord(command) ? command.id : undefined;
           if (isRecord(command) && command.type === "profile") {
+            if (typeof id !== "string" || !id || id.length > 128) throw new Error("Invalid command.");
             rename(player, command.displayName);
             response = { type: "accepted", id };
           } else {
@@ -163,10 +203,28 @@ export async function hostGame(options: {
     } catch { await peer.close(); }
   }
 
-  const mailbox = await openMailbox(relayUrl, host.secret, [...seats.keys()], (sender, offer) => { void accept(sender, offer); });
+  const mailbox = await openMailbox(relayUrl, host.secret, authors(), (sender, offer) => { void accept(sender, offer); });
   return {
     /** Private invitations indexed by player ID. */
-    invites,
+    get invites() { return structuredClone(invites); },
+    /** Revoke a claimed seat on every channel and issue a new private invitation for its current hand. */
+    reissueInvite(player: string) {
+      if (closed || !seats.has(player)) throw new Error("Unknown guest seat.");
+      if (invites.has(player)) return { ...invites.get(player)! };
+      const negotiating = pending.get(player);
+      const connected = active.get(player);
+      pending.delete(player);
+      active.delete(player);
+      queuedNames.delete(player);
+      if (negotiating) void negotiating.close();
+      if (connected) void connected.peer.close();
+      issueInvite(player);
+      mailbox.setAuthors(authors());
+      const member = room.members.find(m => m.id === player)!;
+      member.connected = false;
+      publishRoom();
+      return { ...invites.get(player)! };
+    },
     /** Public roster, including reserved seats that have yet to join. */
     get room() { return structuredClone(room); },
     /** Publish the local host's changed profile. */
@@ -187,6 +245,7 @@ export async function hostGame(options: {
     /** Stop accepting moves and release relay and peer sockets. */
     async close() {
       closed = true;
+      for (const timer of profileTimers.values()) clearTimeout(timer);
       mailbox.close();
       await Promise.all([...links].map(peer => peer.close()));
     },

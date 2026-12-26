@@ -140,14 +140,14 @@ test.each([
     let turn = 0;
     if (resumeTunnel) {
       // This deal gives Ana two red cards and a locomotive. The revealed locomotive costs her one extra red.
-      const guest = seats.get("Ana")!;
+      const guest = seats.get("Ana") as Guest;
       const attempt = await play("Ana", { type: "buildRoute", routeId: "barcelona--pamplona", cardIds: ["locomotive-8", "red-3"] });
       expect(attempt.route).toMatchObject({ status: "payment-required", extraCost: 1 });
       const pending = guest.state;
       expect(pending.pendingUnderground?.revealed).toEqual(attempt.route!.revealed);
       for (const [id, seat] of seats) if (id !== "Ana") expect(seat.state.pendingUnderground).toBeUndefined();
       await guest.close();
-      const resumed = await joinGame(host.invites.get("Ana")!, loopback);
+      const resumed = await joinGame(guest.reconnect, loopback);
       seats.set("Ana", resumed);
       expect(resumed.state).toEqual(pending);
       await expect(resumed.play({ type: "resolveUnderground", extraCardIds: [] })).rejects.toThrow(/exact/i);

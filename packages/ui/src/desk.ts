@@ -47,7 +47,7 @@ function routeLabel(r: Route) {
 /** Pending and full-turn decisions share the same personalized state in all modes. */
 function turn(v: TableView, d: Draft) {
   const s = v.state;
-  if (!v.connected) return `<h3>${t("Connection lost")}</h3><p>${t("Leave this seat and rejoin with your private invitation.")}</p>`;
+  if (!v.connected) return `<h3>${t("Connection lost")}</h3>${button("rejoin", t("Rejoin table"))}`;
   if (s.phase === "finished") return button("standings", t("View final standings"));
   if (s.phase === "scoring") {
     if (!s.pendingStationPlayers.includes(s.playerId)) return `<h3>${t("Waiting for station choices")}</h3>`;
@@ -117,16 +117,18 @@ export function desk(v: TableView, d: Draft) {
     <label class="practice-supply"><input type="checkbox" id="unlimited-cards" ${v.unlimitedCards ? "checked" : ""}
       ${s.tunnelReveal?.status === "payment-required" ? "disabled" : ""}>${t("Unlimited cards of all colors")}</label></div>` : ""}
     <div class="seat-banner"><div><span>${t(phaseNames[s.phase])} ${s.finalTurnsRemaining ? " · " + count(s.finalTurnsRemaining, "1 turn left", "{n} turns left") : ""}</span>
-    <h2><i style="background:${liveries[s.players.findIndex(p => p.id === s.playerId)]}"></i>${esc(playerName(s.playerId, v))}</h2></div><div class="pieces"><b>${me.trains}</b><span>${t("trains left")}</span></div></div>
+    <h2><i style="background:${liveries[s.players.findIndex(p => p.id === s.playerId)]}"></i>${esc(playerName(s.playerId, v))}</h2></div><div class="pieces"><b>${esc(me.trains)}</b><span>${t("trains left")}</span></div></div>
     <div class="seat-stats"><span>${count(routePoints, "1 track point", "{n} track points")}</span><span>${count(stationsLeft, "1 station left", "{n} stations left")}</span></div>
     ${roster(v)}${construction(v, d)}${decision ? `<section class="desk-body">${decision}</section>` : ""}
     <footer class="table-tools">${v.invites?.length ? `<h3>${t("Seat invitations")}</h3>${v.invites.map(([id], i) => button("copy-" + i, esc(t("Copy invite for {player}", { player: playerName(id, v) })))).join(" ")}` : ""}
+    ${v.mode === "host" ? s.players.flatMap((p, i) => p.id === s.playerId || v.invites?.some(([id]) => id === p.id) ? [] :
+      [button("reinvite-" + i, esc(t("Replace invite for {player}", { player: playerName(p.id, v) })))]).join(" ") : ""}
     ${button("leave", v.mode === "host" ? t("End hosted game") : t("Leave table"))}</footer>`;
 }
-export function lobby() {
+export function lobby(canRejoin = false) {
   return `<div class="lobby"><div class="lobby-art" aria-hidden="true">${trainArt}</div><h2>${t("Take a seat")}</h2>
     <p>${t("Host a game on your machine, or join a friend with a private invitation.")}</p>
-    ${button("host", t("Host a table"), false, true)}${button("guest", t("Join with an invite"))}${button("solo", t("Start a solo game"))}
+    ${button("host", t("Host a table"), false, true)}${button("guest", t("Join with an invite"))}${canRejoin ? button("rejoin", t("Rejoin table")) : ""}${button("solo", t("Start a solo game"))}
     <hr><h3>${t("Playground")}</h3><p>${t("Try both seats with prepared hands and replay any move from the start of a scenario.")}</p>
     <a href="/playground">${t("Open playground ↗")}</a></div>`;
 }

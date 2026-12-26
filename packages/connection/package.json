@@ -10,6 +10,7 @@
   "dependencies": {
     "@railway-winds/game-engine": "workspace:*",
     "nostr-tools": "2.27.0",
-    "werift": "0.29.4"
+    "werift": "0.29.4",
+    "zod": "4.6.7"
   }
 }

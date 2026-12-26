@@ -41,7 +41,7 @@ test("two guests use private WebRTC channels, take turns, and resume a draw afte
     const hand = ana.state.hand;
     await ana.close();
     await waitFor(() => !host.room.members[0].connected);
-    const resumed = await joinGame(host.invites.get("Ana")!, loopback);
+    const resumed = await joinGame(ana.reconnect, loopback);
     guests.push(resumed);
     await waitFor(() => ben.room?.revision === host.room.revision);
     expect(ben.room!.members[0]).toEqual({ id: "Ana", connected: true, joins: 2, displayName: "Ana Júlia" });
@@ -87,8 +87,11 @@ test("rejoining an active seat replaces the old channel and restores a private o
     await first.play({ type: "drawObjectives" });
     const offer = first.state.hand.offeredObjectives;
     expect(offer).toHaveLength(3);
-    // Ben reopens his invite before closing the original app. Only his new channel can finish the choice.
-    const next = await joinGame(invite, loopback);
+    expect(host.invites.has("Ben")).toBe(false);
+    await expect(joinGame(invite, loopback)).rejects.toThrow("already been accepted");
+    expect(first.connected).toBe(true);
+    // The accepting guest can recover with the key saved before the original welcome.
+    const next = await joinGame(invite, loopback, undefined, first.reconnect.reconnectSecret);
     guests.push(next);
     // Replacing a still-connected channel uses the same seat and does not announce a second arrival.
     expect(host.room.members[0].joins).toBe(1);
@@ -104,3 +107,23 @@ test("rejoining an active seat replaces the old channel and restores a private o
     await relay.close();
   }
 }, 60_000);
+
+test("profile broadcasts publish the first and latest edit per seat in a burst", async () => {
+  const relay = localRelay();
+  const host = await hostGame({ players: ["A", "B"], hostId: "A", relayUrl: relay.url, peerOptions: loopback });
+  const guest = await joinGame(host.invites.get("B")!, loopback);
+  try {
+    const before = host.room.revision;
+    await guest.setDisplayName("First");
+    await guest.setDisplayName("Second");
+    await guest.setDisplayName("Latest");
+    expect(host.room.revision).toBe(before + 1);
+    await waitFor(() => guest.room?.members[1].displayName === "Latest");
+    expect(host.room.revision).toBe(before + 2);
+    expect(host.state.revision).toBe(0);
+  } finally {
+    await guest.close();
+    await host.close();
+    await relay.close();
+  }
+}, 10_000);

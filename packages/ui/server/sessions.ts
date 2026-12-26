@@ -9,6 +9,7 @@ interface Session {
   view(): TableView;
   selectSeat?(playerId: unknown): void;
   setUnlimitedCards?(enabled: boolean): void;
+  reissueInvite?(player: string): void;
   setDisplayName?(name: string): void | Promise<void>;
   play(action: GameAction, id: string): Receipt | Promise<Receipt>;
   close(): void | Promise<void>;
@@ -82,10 +83,18 @@ export function tableApi() {
       const relayUrl = relay(input.relayUrl === undefined ? publicRelays[0] : input.relayUrl);
       seat = await hostGame({ players, hostId: players[0], relayUrl, peerOptions, displayName });
     } else if (mode === "guest") {
-      const invite = input.invite;
-      if (!invite || typeof invite !== "object" || !("seatSecret" in invite) || typeof invite.seatSecret !== "string" ||
-        !("hostPublicKey" in invite) || typeof invite.hostPublicKey !== "string" || !("relayUrl" in invite)) throw new Error("Paste a private seat invitation.");
-      seat = await joinGame({ seatSecret: invite.seatSecret, hostPublicKey: invite.hostPublicKey, relayUrl: relay(invite.relayUrl) }, peerOptions, displayName);
+      const credential = input.invite ?? input.reconnect;
+      if (!credential || typeof credential !== "object" ||
+        !("hostPublicKey" in credential) || typeof credential.hostPublicKey !== "string" || !("relayUrl" in credential)) {
+        throw new Error("Paste a private seat invitation.");
+      }
+      const address = { relayUrl: relay(credential.relayUrl), hostPublicKey: credential.hostPublicKey };
+      if (input.invite !== undefined && "seatSecret" in credential && typeof credential.seatSecret === "string") {
+        if (input.reconnectSecret !== undefined && typeof input.reconnectSecret !== "string") throw new Error("Invalid seat invite.");
+        seat = await joinGame({ ...address, seatSecret: credential.seatSecret }, peerOptions, displayName, input.reconnectSecret);
+      } else if (input.invite === undefined && "reconnectSecret" in credential && typeof credential.reconnectSecret === "string") {
+        seat = await joinGame({ ...address, reconnectSecret: credential.reconnectSecret }, peerOptions, displayName);
+      } else throw new Error("Invalid seat invite.");
     } else throw new Error("Unknown table mode.");
     const { stationRules, endgame } = seat.board;
     return {
@@ -93,6 +102,7 @@ export function tableApi() {
         mode, state: seat.state, room: seat.room, rules: { stationRules, endgame },
         connected: "connected" in seat ? seat.connected : true, invites: "invites" in seat ? [...seat.invites] : undefined
       }),
+      reissueInvite: "reissueInvite" in seat ? seat.reissueInvite : undefined,
       setDisplayName: name => seat.setDisplayName(name),
       play: (action, id) => seat.play(action, id), close: () => seat.close()
     };
@@ -117,6 +127,15 @@ export function tableApi() {
       if (!entry) return json({ error: "This local session has ended." }, 404);
       const session = entry.seat;
       if (request.method === "GET" && url.pathname === "/api/state") return json(session.view());
+      if (posting && url.pathname === "/api/reinvite") {
+        if (!session.reissueInvite) return json({ error: "Only the host can replace an invitation." }, 403);
+        const { playerId, roomRevision } = await request.json();
+        if (typeof playerId !== "string" || roomRevision !== session.view().room?.revision) {
+          return json({ error: "The table changed. Try again." }, 409);
+        }
+        session.reissueInvite(playerId);
+        return json(session.view());
+      }
       if (posting && url.pathname === "/api/profile" && session.setDisplayName) {
         const { displayName } = await request.json();
         await session.setDisplayName(profileName(displayName));

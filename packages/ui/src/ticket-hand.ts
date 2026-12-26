@@ -54,7 +54,7 @@ function ticket(card: ObjectiveCard, d: Draft, owned: boolean) {
     <span class="ticket-stops"><span>${esc(placeName(from.name))}</span><span>${esc(placeName(to.name))}</span></span>
     <span class="ticket-stub"><input type="checkbox" ${owned ? "data-preview" : "data-ticket"}="${esc(card.id)}"
       aria-label="${esc(t("{from} to {to}, {n} points", { from: placeName(from.name), to: placeName(to.name), n: card.points }))}" ${selected.has(card.id) ? "checked" : ""}>
-      <strong>${card.points}<small>pts</small></strong></span></label>`;
+      <strong>${esc(card.points)}<small>pts</small></strong></span></label>`;
 }
 
 /** Render ticket choices and their actions together, or show the player's ticket collection. */

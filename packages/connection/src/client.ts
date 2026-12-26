@@ -1,14 +1,38 @@
+import { getPublicKey } from "nostr-tools/pure";
 import type { GameAction } from "./actions";
 import { isRecord } from "./actions";
 import { channelLabel, connectTimeout, createPeer, reason, send, type PeerOptions } from "./peer";
-import { openMailbox, readSeatKey, type SeatInvite } from "./signaling";
+import { createReconnect, openMailbox, readSeatKey, type SeatInvite, type SeatReconnect } from "./signaling";
 import { profileName, type RoomState } from "./room";
+import { boardMessage, readSnapshot, receiptMessage, roomMessage } from "./messages";
 import type { Board, PlayerState, Receipt } from "./table";
 
+class ReconnectRequired extends Error {}
+
 /** Join or resume an invited seat. Resolves after receiving the host's personalized opening snapshot. */
-export async function joinGame(invite: SeatInvite, peerOptions?: Partial<PeerOptions>, displayName?: string) {
+export async function joinGame(invite: SeatInvite | SeatReconnect, peerOptions?: Partial<PeerOptions>, displayName?: string,
+  savedReconnectSecret?: string) {
+  let reconnect: SeatReconnect;
+  if ("seatSecret" in invite) {
+    reconnect = savedReconnectSecret === undefined ? createReconnect(invite) :
+      { relayUrl: invite.relayUrl, hostPublicKey: invite.hostPublicKey, reconnectSecret: savedReconnectSecret };
+  } else {
+    reconnect = invite;
+  }
+  try {
+    return await connect(invite, reconnect, peerOptions, displayName);
+  } catch (error) {
+    // A previous welcome can be lost. Only the guest holding the independently saved key can retry.
+    if (!(error instanceof ReconnectRequired) || !("seatSecret" in invite)) throw error;
+    return connect(reconnect, reconnect, peerOptions, displayName);
+  }
+}
+
+async function connect(invite: SeatInvite | SeatReconnect, reconnect: SeatReconnect,
+  peerOptions?: Partial<PeerOptions>, displayName?: string) {
   const name = displayName === undefined ? undefined : profileName(displayName);
   const secret = readSeatKey(invite);
+  const reconnectPublicKey = "seatSecret" in invite ? getPublicKey(readSeatKey(reconnect)) : undefined;
   const attempt = crypto.randomUUID();
   const peer = createPeer(peerOptions);
   const channel = peer.createDataChannel(channelLabel, { ordered: true });
@@ -19,6 +43,7 @@ export async function joinGame(invite: SeatInvite, peerOptions?: Partial<PeerOpt
   let board: Board;
   let room: RoomState | undefined;
   let closed = false;
+  let welcomed = false;
 
   /** Reject outstanding requests on disconnect, including a join that never received a welcome. */
   function disconnected(error: Error) {
@@ -37,30 +62,38 @@ export async function joinGame(invite: SeatInvite, peerOptions?: Partial<PeerOpt
     if (status === "closed") { disconnected(new Error("Game channel closed.")); void peer.close(); }
   });
   channel.onMessage.subscribe(raw => {
-    if (typeof raw !== "string") return;
+    if (closed) return;
     try {
+      if (typeof raw !== "string" || raw.length > 1_048_576) throw new Error();
       const message = JSON.parse(raw);
-      if (!isRecord(message)) return;
+      if (!isRecord(message) || (!welcomed && message.type !== "welcome")) throw new Error();
       switch (message.type) {
         case "welcome":
-          board = message.board as Board;
-          state = message.state as PlayerState;
-          room = message.room as RoomState | undefined;
+          if (welcomed) throw new Error();
+          board = boardMessage.parse(message.board);
+          state = readSnapshot(message.state);
+          room = roomMessage.parse(message.room);
+          welcomed = true;
           ready.resolve();
           break;
         case "room":
-          room = message.room as RoomState;
+          room = roomMessage.parse(message.room);
           updates.dispatchEvent(new Event("change"));
           break;
-        case "state":
-          state = message.state as PlayerState;
+        case "state": {
+          const next = readSnapshot(message.state);
+          if (next.playerId !== state.playerId) throw new Error();
+          state = next;
           updates.dispatchEvent(new Event("change"));
           break;
+        }
         case "accepted": case "rejected": {
           if (typeof message.id !== "string") return;
           const request = pending.get(message.id);
-          if (message.type === "accepted") request?.resolve(message);
-          else request?.reject(new Error(String(message.error)));
+          if (message.type === "accepted") {
+            if (message.receipt !== undefined) message.receipt = receiptMessage.parse(message.receipt);
+            request?.resolve(message);
+          } else request?.reject(new Error(String(message.error)));
           break;
         }
       }
@@ -72,13 +105,16 @@ export async function joinGame(invite: SeatInvite, peerOptions?: Partial<PeerOpt
   // Observe the handshake promise immediately, including while the relay and ICE candidates are gathering.
   const negotiate = async () => {
     mailbox = await openMailbox(invite.relayUrl, secret, [invite.hostPublicKey], (_, signal) => {
-      if (!closed && signal.type === "answer" && signal.attempt === attempt) {
+      if (closed || signal.attempt !== attempt) return;
+      if (signal.type === "redeemed") ready.reject(new Error("This invitation has already been accepted."));
+      if (signal.type === "use-reconnect") ready.reject(new ReconnectRequired());
+      if (signal.type === "answer") {
         void peer.setRemoteDescription({ type: "answer", sdp: signal.sdp }).catch(error => ready.reject(error));
       }
     });
     if (closed) { mailbox.close(); return; }
     await peer.setLocalDescription(await peer.createOffer());
-    if (!closed) await mailbox.send(invite.hostPublicKey, { type: "offer", attempt, sdp: peer.localDescription!.sdp, displayName: name });
+    if (!closed) await mailbox.send(invite.hostPublicKey, { type: "offer", attempt, sdp: peer.localDescription!.sdp, displayName: name, reconnectPublicKey });
   };
   try {
     void negotiate().catch(error => ready.reject(error));
@@ -109,7 +145,9 @@ export async function joinGame(invite: SeatInvite, peerOptions?: Partial<PeerOpt
   }
 
   return {
-    /** Older hosts may omit presence data. */
+    /** Save locally to reconnect to this seat. */
+    reconnect,
+    /** Public presence at this table. */
     get room() { return structuredClone(room); },
     /** The host binds this profile to the authenticated data channel. */
     async setDisplayName(value: string) {
@@ -129,9 +167,10 @@ export async function joinGame(invite: SeatInvite, peerOptions?: Partial<PeerOpt
     /** Send a move against the observed revision. Reuse the ID to recover its receipt after reconnecting. */
     async play(action: GameAction, id: string = crypto.randomUUID()): Promise<Receipt> {
       const reply = await request(id, { revision: state.revision, action });
+      if (!reply.receipt) throw new Error("Invalid response from host.");
       return reply.receipt as Receipt;
     },
-    /** Leave the seat available for reconnection with the same invite. */
+    /** Leave the seat available for reconnection with the guest credential. */
     async close() {
       disconnected(new Error("Game channel closed."));
       await peer.close();

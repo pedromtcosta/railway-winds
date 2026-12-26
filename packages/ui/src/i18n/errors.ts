@@ -3,6 +3,7 @@ export const errors: Readonly<Record<string, string>> = {
   "Use a single line of up to 32 characters for your name.": "Use uma linha com até 32 caracteres para o seu nome.",
   "Paste the complete JSON invitation from your host.": "Cole o convite JSON completo enviado pelo anfitrião.",
   "Paste a private seat invitation.": "Cole um convite privado para a mesa.",
+  "This invitation has already been accepted.": "Este convite já foi aceito.",
   "Invalid seat invite.": "O convite para a mesa é inválido.",
   "Failed to fetch": "Não foi possível acessar a mesa local.",
   "Load failed": "Não foi possível acessar a mesa local.",

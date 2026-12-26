@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { createEuropeTrainCards } from "@railway-winds/game-engine";
-import type { GameAction, Receipt, SeatInvite } from "@railway-winds/connection";
+import { createReconnect, type GameAction, type Receipt, type SeatInvite } from "@railway-winds/connection";
 import { localRelay } from "../../connection/test/loopback";
 import { tableApi } from "../server/sessions";
 import { blank, desk, hand, routes } from "../src/desk";
@@ -482,9 +482,11 @@ test("host and guest browsers join the same table, see private hands, and share 
     expect(host.view.invites!.map(([player]) => player)).toEqual(["#2"]);
     const invite: SeatInvite = host.view.invites![0][1];
     expect(invite.relayUrl).toBe(relay.url);
-    await guest.open({ mode: "guest", invite, displayName: "Éli & Co" });
+    const reconnect = createReconnect(invite);
+    await guest.open({ mode: "guest", invite, displayName: "Éli & Co", reconnectSecret: reconnect.reconnectSecret });
     await host.refresh();
     const joined = host.view;
+    expect(joined.invites).toEqual([]);
     expect(arrivals(joined, waiting).map(m => m.displayName)).toEqual(["Éli & Co"]);
     expect(arrivals(joined, joined)).toEqual([]);
     expect(arrivals(guest.view)).toEqual([]);
@@ -529,6 +531,20 @@ test("host and guest browsers join the same table, see private hands, and share 
     await received(guest, 7);
     expect(guest.view.state.discardedTrainCards).toEqual([card]);
     expect(guest.view.state.discardedTrainCards).toEqual(host.view.state.discardedTrainCards);
+    const hand = guest.view.state.hand;
+    await guest.close();
+    await guest.open({ mode: "guest", reconnect });
+    expect(guest.view.state.hand).toEqual(hand);
+    expect((await guest.request("reinvite", { playerId: "#2" })).status).toBe(403);
+    await host.refresh();
+    expect((await host.request("reinvite", { playerId: "#2", roomRevision: host.view.room!.revision })).status).toBe(200);
+    await host.refresh();
+    expect(host.view.room!.members[1].connected).toBe(false);
+    const replacement = host.view.invites![0][1];
+    expect(replacement.seatSecret).not.toBe(invite.seatSecret);
+    await guest.close();
+    await guest.open({ mode: "guest", invite: replacement });
+    expect(guest.view.state.hand).toEqual(hand);
   } finally {
     await guest.close().catch(() => { });
     await host.close().catch(() => { });

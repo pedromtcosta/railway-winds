@@ -1,6 +1,6 @@
 import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
-import { hostGame, joinGame, type GameAction, type PeerOptions } from "@railway-winds/connection";
+import { createReconnect, hostGame, joinGame, type GameAction, type PeerOptions } from "@railway-winds/connection";
 
 /** Run one local seat from a terminal, using JSON actions until the player exits. */
 async function run() {
@@ -20,8 +20,14 @@ async function run() {
         console.log(`Share this invite privately with ${name}\n${JSON.stringify(invite)}`);
       }
     } else {
-      const invite = JSON.parse(await terminal.question("Paste your private seat invite\n"));
-      seat = await joinGame(invite, peerOptions);
+      const invite = JSON.parse(await terminal.question("Paste your private seat invite or reconnect credential\n"));
+      if ("seatSecret" in invite) {
+        const reconnect = createReconnect(invite);
+        console.log(`Keep this private reconnect credential for your own use\n${JSON.stringify(reconnect)}`);
+        seat = await joinGame(invite, peerOptions, undefined, reconnect.reconnectSecret);
+      } else {
+        seat = await joinGame(invite, peerOptions);
+      }
     }
     const game = seat;
     const status = () => {
@@ -33,6 +39,12 @@ async function run() {
     console.log("Enter state, board, a JSON action, or quit.");
     for await (const line of terminal) {
       if (line.trim() === "quit") break;
+      if (line.startsWith("reinvite ") && "reissueInvite" in game) {
+        const id = line.slice("reinvite ".length).trim();
+        try { console.log(JSON.stringify(game.reissueInvite(id))); }
+        catch (error) { console.error(error instanceof Error ? error.message : error); }
+        continue;
+      }
       if (line.trim() === "state") console.log(JSON.stringify(game.state, null, 2));
       else if (line.trim() === "board") console.log(JSON.stringify(game.board, null, 2));
       else {

@@ -31,7 +31,9 @@ const practiceDrafts = new Map<string, { revision: number; draft: Draft }>();
 let busy = false;
 let polling = false;
 let noticeText = () => "";
-let idleDesk = lobby;
+const lastGuestSeat = "railway-last-guest-seat";
+const gameLobby = () => lobby(Boolean(sessionStorage.getItem(lastGuestSeat)));
+let idleDesk = gameLobby;
 let noticeTimer: ReturnType<typeof setTimeout>;
 
 /** Announce move results and validation feedback without interrupting the table. */
@@ -259,6 +261,22 @@ async function run(work: () => Promise<void>) {
     panel.removeAttribute("aria-busy");
   }
 }
+/** Keep the accepting browser's independent credential across retries and local server restarts. */
+async function reconnectSecret(invite: unknown) {
+  if (!invite || typeof invite !== "object" || !("seatSecret" in invite) || typeof invite.seatSecret !== "string" ||
+    !/^[a-f0-9]{64}$/.test(invite.seatSecret) || !("hostPublicKey" in invite) || typeof invite.hostPublicKey !== "string" ||
+    !/^[a-f0-9]{64}$/.test(invite.hostPublicKey)) throw new Error("Invalid seat invite.");
+  const fingerprint = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(invite.hostPublicKey + invite.seatSecret));
+  const hex = (bytes: Uint8Array) => Array.from(bytes, n => n.toString(16).padStart(2, "0")).join("");
+  const key = "railway-reconnect-" + hex(new Uint8Array(fingerprint));
+  return navigator.locks.request(key, () => {
+    const saved = localStorage.getItem(key);
+    if (saved) return saved;
+    const secret = hex(crypto.getRandomValues(new Uint8Array(32)));
+    localStorage.setItem(key, secret);
+    return secret;
+  });
+}
 /** Ask for the seats and relay, a private invitation, or confirmation before closing a table. */
 function showSetup(mode: "host" | "guest" | "leave" | "profile") {
   form.dataset.mode = mode;
@@ -341,7 +359,11 @@ form.onsubmit = e => {
     } else {
       let invite;
       try { invite = JSON.parse(String(data.get("invite"))); } catch { throw new Error("Paste the complete JSON invitation from your host."); }
-      await open({ mode: "guest", invite });
+      const secret = await reconnectSecret(invite);
+      await open({ mode: "guest", invite, reconnectSecret: secret });
+      sessionStorage.setItem(lastGuestSeat, JSON.stringify({
+        relayUrl: invite.relayUrl, hostPublicKey: invite.hostPublicKey, reconnectSecret: secret,
+      }));
     }
   });
 };
@@ -349,6 +371,11 @@ form.onsubmit = e => {
 async function command(name: string, el: HTMLElement) {
   if (name === "cancel") {
     dialog.close();
+    return;
+  }
+  if (name === "rejoin") {
+    const saved = sessionStorage.getItem(lastGuestSeat);
+    if (saved) await open({ mode: "guest", reconnect: JSON.parse(saved) });
     return;
   }
   if (name === "solo") {
@@ -375,6 +402,13 @@ async function command(name: string, el: HTMLElement) {
   }
   if (name === "restart") {
     await open({ mode: "playground", scene: view.scene, unlimitedCards: view.unlimitedCards });
+    return;
+  }
+  if (name.startsWith("reinvite-") && view.mode === "host") {
+    const player = s.players[Number(name.slice(9))];
+    if (player && confirm(t("Disconnect {player} and issue a new invitation?", { player: playerName(player.id, view) }))) {
+      update(await request<TableView>("reinvite", { playerId: player.id, roomRevision: view.room?.revision }), view);
+    }
     return;
   }
   if (name.startsWith("copy-")) {
@@ -511,7 +545,7 @@ export async function startTable() {
       return;
     }
   }
-  idleDesk = lobby;
+  idleDesk = gameLobby;
   if (!view) {
     if (training) {
       await run(() => open({ mode: "playground", scene: "free" }));
