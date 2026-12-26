@@ -1,18 +1,34 @@
+import { isMessage, preferredLanguage, setLanguage, t, type Language } from "./i18n";
 import "./desktop-table.css";
-import { startTable } from "./table-app";
+import { refreshTableLanguage, startTable } from "./table-app";
 import { europeMap } from "@railway-winds/game-engine/maps";
 import { drawBoard, spaceSymbol } from "./board";
 import { cities, extent } from "./europe";
 
 const svg = document.querySelector<SVGSVGElement>("#board")!;
-drawBoard(svg);
 document.querySelector("#city-count")!.textContent = String(cities.length);
 document.querySelector("#route-count")!.textContent = String(europeMap.routes.length);
 const key = [["Regular", "regular", "pink"], ["Grey", "grey", "grey"], ["Ferry · 1 ship per required locomotive", "ferry", "grey"],
   ["Underground", "underground", "green"]] as const;
-document.querySelector("#route-key")!.innerHTML = key.map(([label, type, color]) =>
-  `<li><svg viewBox="-17 -10 34 20" aria-hidden="true"><path class="track-line ${type}" d="M-17 0h34"/>
-  ${spaceSymbol(type, color)}</svg>${label}</li>`).join("");
+const languagePicker = document.querySelector<HTMLSelectElement>("#language")!;
+// Capture only the static page's source labels, before the board and private hands are rendered.
+const pageText = [...document.querySelectorAll("[data-i18n]")].map(el => ({ el, key: el.textContent! }));
+const pageAttributes = ["aria-label", "title"].flatMap(attr =>
+  [...document.querySelectorAll(`[${attr}]`)].map(el => ({ el, attr, key: el.getAttribute(attr)! })));
+
+/** Refit translated map labels at the current zoom and update the page chrome. */
+function renderLanguage(language: Language) {
+  setLanguage(language);
+  document.documentElement.lang = language;
+  languagePicker.value = language;
+  for (const item of pageText) if (isMessage(item.key)) item.el.textContent = t(item.key);
+  for (const item of pageAttributes) if (isMessage(item.key)) item.el.setAttribute(item.attr, t(item.key));
+  drawBoard(svg);
+  document.querySelector("#route-key")!.innerHTML = key.map(([label, type, color]) =>
+    `<li><svg viewBox="-17 -10 34 20" aria-hidden="true"><path class="track-line ${type}" d="M-17 0h34"/>
+    ${spaceSymbol(type, color)}</svg>${t(label)}</li>`).join("");
+  updateFullscreenLabel();
+}
 
 const out = document.querySelector<HTMLButtonElement>("#zoom-out")!;
 const fit = document.querySelector<HTMLButtonElement>("#zoom-fit")!;
@@ -108,8 +124,17 @@ fullscreen.onclick = async () => {
   if (document.fullscreenElement) await document.exitFullscreen();
   else await document.documentElement.requestFullscreen();
 };
-document.addEventListener("fullscreenchange", () => {
-  fullscreen.querySelector("span")!.textContent = document.fullscreenElement ? "Exit full screen" : "Full screen";
-});
+function updateFullscreenLabel() {
+  fullscreen.querySelector("span")!.textContent = t(document.fullscreenElement ? "Exit full screen" : "Full screen");
+}
+document.addEventListener("fullscreenchange", updateFullscreenLabel);
 
+const preference = "railway-language";
+renderLanguage(preferredLanguage(localStorage.getItem(preference), navigator.languages));
+languagePicker.onchange = () => {
+  const language = preferredLanguage(languagePicker.value, []);
+  localStorage.setItem(preference, language);
+  renderLanguage(language);
+  refreshTableLanguage();
+};
 void startTable();

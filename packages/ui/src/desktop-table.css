@@ -46,7 +46,8 @@ h1 { font-size:44px; }
 .deck-back { background:repeating-linear-gradient(45deg,#ffffff10 0 1px,transparent 1px 5px),#496759;color:#fbf8e8;
   border:3px double #b5c2a8; display:grid; place-content:center; gap:1px; text-align:center;
   box-shadow:0 1px #677765,0 3px #eee9d9,0 4px #889382; margin-bottom:3px; }
-.market-stack .deck-back b { font:600 clamp(12px,1.05vw,15px) Georgia,serif; white-space:nowrap; }
+.market-stack .deck-back { grid-template-columns:minmax(0,1fr); }
+.market-stack .deck-back b { font:600 clamp(12px,1.05vw,15px) Georgia,serif; text-wrap:balance; }
 .deck-back span { font-size:10px;letter-spacing:.02em; }
 .deck-back.tickets-back {background-color:#826c53;border-color:#d1bfa1;}
 .deck-back.discard-back {background-color:#655e66;border-color:#c9c0c8;}

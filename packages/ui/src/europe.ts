@@ -2,7 +2,7 @@ import { geoConicConformal, geoTransform, type GeoStreamWrapper } from "d3-geo";
 import { europeMap } from "@railway-winds/game-engine/maps";
 import { cartogram } from "./cartogram";
 
-/** Approximate city centers in degrees, ordered longitude then latitude. The engine owns the display names. */
+/** Approximate city centers in degrees, ordered longitude then latitude. Names are canonical engine keys. */
 export const coordinates: Readonly<Record<string, [number, number]>> = {
   Edinburgh: [-3.19, 55.95], London: [-0.13, 51.51], Amsterdam: [4.90, 52.37],
   Brussels: [4.35, 50.85], Brest: [-4.49, 48.39], Dieppe: [1.08, 49.92], Paris: [2.35, 48.86],

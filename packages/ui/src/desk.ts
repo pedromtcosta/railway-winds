@@ -1,7 +1,8 @@
+import { count, placeName, playerName, t } from "./i18n";
 import type { PlayerState } from "@railway-winds/connection";
 import type { Route } from "@railway-winds/game-engine";
 import { europeMap } from "@railway-winds/game-engine/maps";
-import { available, esc, liveries, routeName, suggest, trainArt } from "./cards";
+import { available, esc, liveries, routeName, suggest, title, trainArt } from "./cards";
 import { handCards } from "./card-display";
 import { freshTicketView, objectiveHand, type TicketView } from "./ticket-hand";
 import { scenes } from "./scenes";
@@ -24,7 +25,7 @@ export const cityNames = [...new Set(routes.flatMap(r => r.endpoints.map(c => c.
 export const freshTurn = (s: PlayerState) => s.playerId === s.currentPlayerId && s.trainCardPicksRemaining === 2 &&
   !s.hand.offeredObjectives.length && !s.pendingUnderground;
 export const routeFor = (id: string) => routes.find(r => r.id === id);
-const phaseNames = { opening: "Opening deal", turns: "In play", "final-round": "Final round", scoring: "Station choices", finished: "Final scores" };
+const phaseNames = { opening: "Opening deal", turns: "In play", "final-round": "Final round", scoring: "Station choices", finished: "Final scores" } as const;
 const button = (action: string, label: string, off = false, primary = false) =>
   `<button type="button" class="${primary ? "primary" : "action"}" data-do="${action}" ${off ? "disabled" : ""}>${label}</button>`;
 const option = (id: string, label: string, current: string) => `<option value="${esc(id)}" ${id === current ? "selected" : ""}>${esc(label)}</option>`;
@@ -37,35 +38,35 @@ export function hand(v: TableView, d: Draft) {
 }
 
 function paymentSummary(d: Draft, cost: number) {
-  return `<p class="hint">Select suits in your hand to change the payment. <b>${d.payment.size} / ${cost} selected</b></p>`;
+  return `<p class="hint">${t("Select suits in your hand to change the payment.")} <b>${t("{selected} / {cost} selected", { selected: d.payment.size, cost })}</b></p>`;
 }
 function routeLabel(r: Route) {
-  const detail = r.type === "ferry" ? ` ferry · ${r.requiredLocomotives} loco min.` : r.type === "underground" ? " tunnel" : "";
-  return `${routeName(r)} · ${r.length} ${r.color}${detail}${r.id.endsWith("#2") ? " · track 2" : ""}`;
+  const detail = r.type === "ferry" ? " " + t("ferry · {n} loco min.", { n: r.requiredLocomotives }) : r.type === "underground" ? " " + t("tunnel") : "";
+  return `${routeName(r)} · ${r.length} ${title(r.color).toLowerCase()}${detail}${r.id.endsWith("#2") ? " · " + t("track 2") : ""}`;
 }
 /** Pending and full-turn decisions share the same personalized state in all modes. */
 function turn(v: TableView, d: Draft) {
   const s = v.state;
-  if (!v.connected) return '<h3>Connection lost</h3><p>Leave this seat and rejoin with your private invitation.</p>';
-  if (s.phase === "finished") return button("standings", "View final standings");
+  if (!v.connected) return `<h3>${t("Connection lost")}</h3><p>${t("Leave this seat and rejoin with your private invitation.")}</p>`;
+  if (s.phase === "finished") return button("standings", t("View final standings"));
   if (s.phase === "scoring") {
-    if (!s.pendingStationPlayers.includes(s.playerId)) return "<h3>Waiting for station choices</h3>";
+    if (!s.pendingStationPlayers.includes(s.playerId)) return `<h3>${t("Waiting for station choices")}</h3>`;
     const cities = [...new Set(s.stationOptions.map(o => o.cityName))];
     const route = d.loanTrack && routeFor(d.loanTrack);
-    const chooseEnd = route ? `<fieldset class="loan-stations"><legend>Which station should borrow ${esc(routeName(route))}?</legend>
+    const chooseEnd = route ? `<fieldset class="loan-stations"><legend>${esc(t("Which station should borrow {route}?", { route: routeName(route) }))}</legend>
       ${s.stationOptions.filter(o => o.routeId === route.id).map(o =>
-        `<button class="action" data-loan-city="${esc(o.cityName)}">${esc(o.cityName)}</button>`).join(" ")} ${button("cancel-loan-track", "Cancel")}</fieldset>` : "";
-    return `<h3>Use your stations</h3><p>Click a highlighted connection to borrow it, then confirm your choices.</p>${chooseEnd}${cities.map(city =>
-      `<label class="field">${esc(city)}<select data-loan="${esc(city)}"><option value="">Skip this station</option>${s.stationOptions.filter(o => o.cityName === city).map(o => {
+        `<button class="action" data-loan-city="${esc(o.cityName)}">${esc(placeName(o.cityName))}</button>`).join(" ")} ${button("cancel-loan-track", t("Cancel"))}</fieldset>` : "";
+    return `<h3>${t("Use your stations")}</h3><p>${t("Click a highlighted connection to borrow it, then confirm your choices.")}</p>${chooseEnd}${cities.map(city =>
+      `<label class="field">${esc(placeName(city))}<select data-loan="${esc(city)}"><option value="">${t("Skip this station")}</option>${s.stationOptions.filter(o => o.cityName === city).map(o => {
         const owner = s.claimedRoutes.find(claim => claim.routeId === o.routeId)!.playerId;
         return option(o.routeId, routeName(routeFor(o.routeId)!) + " · " + owner, d.loans.get(city) ?? "");
-      }).join("")}</select></label>`).join("")}${button("loans", "Confirm station choices", !!route, true)}`;
+      }).join("")}</select></label>`).join("")}${button("loans", t("Confirm station choices"), !!route, true)}`;
   }
   const active = s.openingPlayerId ?? s.currentPlayerId;
-  if (active !== s.playerId) return `<h3>Waiting for ${esc(active ?? "the table")}</h3><p>You can inspect your tickets and the board.</p>`;
-  if (s.pendingUnderground) return button("inspect-tunnel", "Review tunnel payment", false, true);
-  if (s.trainCardPicksRemaining === 1) return "<h3>Second train card</h3><p>Draw blind or take a visible colored card.</p>";
-  return s.canPass ? button("pass", "Pass turn", false, true) : "";
+  if (active !== s.playerId) return `<h3>${esc(t("Waiting for {player}", { player: active ? playerName(active, v.mode) : t("the table") }))}</h3><p>${t("You can inspect your tickets and the board.")}</p>`;
+  if (s.pendingUnderground) return button("inspect-tunnel", t("Review tunnel payment"), false, true);
+  if (s.trainCardPicksRemaining === 1) return `<h3>${t("Second train card")}</h3><p>${t("Draw blind or take a visible colored card.")}</p>`;
+  return s.canPass ? button("pass", t("Pass turn"), false, true) : "";
 }
 
 /** Validate the selected physical payment before offering either construction action. */
@@ -82,21 +83,21 @@ function construction(v: TableView, d: Draft) {
   const validStation = active && exactSelection && city && cityNames.includes(city) && !s.stations.some(st => st.city.name === city) &&
     rules && paid.length === cost && (!rules.requireSameColor || colors.size <= 1) && (rules.allowLocomotives || paid.every(c => c.type === "colored"));
   const trackOptions = active ? routes.map(r => option(r.id, routeLabel(r), d.target)).join("") : "";
-  const cityOptions = active ? cityNames.map(c => option(c, c, d.target)).join("") : "";
-  return `<section class="construction"><label class="field">Map selection<select id="map-target" ${active ? "" : "disabled"}>
-    <option value="">Select a track or city</option><optgroup label="Tracks">${trackOptions}</optgroup><optgroup label="Cities">${cityOptions}</optgroup></select></label>
+  const cityOptions = active ? cityNames.map(c => option(c, placeName(c), d.target)).join("") : "";
+  return `<section class="construction"><label class="field">${t("Map selection")}<select id="map-target" ${active ? "" : "disabled"}>
+    <option value="">${t("Select a track or city")}</option><optgroup label="${t("Tracks")}">${trackOptions}</optgroup><optgroup label="${t("Cities")}">${cityOptions}</optgroup></select></label>
     ${active && d.target ? paymentSummary(d, track?.length ?? cost ?? 0) : ""}
-    <div class="build-actions">${button("claim", "Build connection", !validRoute, true)}${button("build-station", "Build station", !validStation, true)}</div></section>`;
+    <div class="build-actions">${button("claim", t("Build connection"), !validRoute, true)}${button("build-station", t("Build station"), !validStation, true)}</div></section>`;
 }
 /** Public seating order doubles as the private perspective picker in the playground. */
 function roster(v: TableView) {
   const s = v.state, practice = v.mode === "playground";
   const active = s.openingPlayerId ?? s.currentPlayerId;
-  return `<section class="players"><div class="section-heading"><h3>Players</h3>${practice ? "<span>Select to view as</span>" : ""}</div>
+  return `<section class="players"><div class="section-heading"><h3>${t("Players")}</h3>${practice ? `<span>${t("Select to view as")}</span>` : ""}</div>
     ${s.players.map((p, i) => {
       const moving = p.id === active || s.pendingStationPlayers.includes(p.id);
-      const row = `<i style="background:${liveries[i]}"></i><span><b>${esc(p.id)}</b>
-        <small>${p.trains} trains · ${v.unlimitedCards ? "∞" : p.trainCards} cards · ${p.objectives} tickets</small></span>${moving ? '<em>Turn</em>' : ""}`;
+      const row = `<i style="background:${liveries[i]}"></i><span><b>${esc(playerName(p.id, v.mode))}</b>
+        <small>${count(p.trains, "1 train", "{n} trains")} · ${count(v.unlimitedCards ? "∞" : p.trainCards, "1 card", "{n} cards")} · ${count(p.objectives, "1 ticket", "{n} tickets")}</small></span>${moving ? `<em>${t("Turn")}</em>` : ""}`;
       return practice ? `<button class="roster" data-view-seat="${esc(p.id)}" aria-pressed="${p.id === s.playerId}">${row}</button>` : `<div class="roster">${row}</div>`;
     }).join("")}</section>`;
 }
@@ -110,20 +111,20 @@ export function desk(v: TableView, d: Draft) {
     const track = routeFor(c.routeId);
     return points + (track ? v.rules.endgame.routePoints[track.length] ?? 0 : 0);
   }, 0);
-  return `${practice ? `<div class="scenario"><label>Practice scenario<select id="scene">${Object.entries(scenes).map(([k, name]) => option(k, name, v.scene!)).join("")}</select></label>${button("restart", "Reset")}
+  return `${practice ? `<div class="scenario"><label>${t("Practice scenario")}<select id="scene">${Object.entries(scenes).map(([k, name]) => option(k, t(name), v.scene!)).join("")}</select></label>${button("restart", t("Reset"))}
     <label class="practice-supply"><input type="checkbox" id="unlimited-cards" ${v.unlimitedCards ? "checked" : ""}
-      ${s.tunnelReveal?.status === "payment-required" ? "disabled" : ""}>Unlimited cards of all colors</label></div>` : ""}
-    <div class="seat-banner"><div><span>${phaseNames[s.phase]} ${s.finalTurnsRemaining ? " · " + s.finalTurnsRemaining + " turns left" : ""}</span>
-    <h2><i style="background:${liveries[s.players.findIndex(p => p.id === s.playerId)]}"></i>${esc(s.playerId)}</h2></div><div class="pieces"><b>${me.trains}</b><span>trains left</span></div></div>
-    <div class="seat-stats"><span>${routePoints} track points</span><span>${stationsLeft} stations left</span></div>
+      ${s.tunnelReveal?.status === "payment-required" ? "disabled" : ""}>${t("Unlimited cards of all colors")}</label></div>` : ""}
+    <div class="seat-banner"><div><span>${t(phaseNames[s.phase])} ${s.finalTurnsRemaining ? " · " + count(s.finalTurnsRemaining, "1 turn left", "{n} turns left") : ""}</span>
+    <h2><i style="background:${liveries[s.players.findIndex(p => p.id === s.playerId)]}"></i>${esc(playerName(s.playerId, v.mode))}</h2></div><div class="pieces"><b>${me.trains}</b><span>${t("trains left")}</span></div></div>
+    <div class="seat-stats"><span>${count(routePoints, "1 track point", "{n} track points")}</span><span>${count(stationsLeft, "1 station left", "{n} stations left")}</span></div>
     ${roster(v)}${construction(v, d)}${decision ? `<section class="desk-body">${decision}</section>` : ""}
-    <footer class="table-tools">${v.invites?.length ? `<h3>Seat invitations</h3>${v.invites.map(([id], i) => button("copy-" + i, "Copy invite for " + esc(id))).join(" ")}` : ""}
-    ${button("leave", v.mode === "host" ? "End hosted game" : "Leave table")}</footer>`;
+    <footer class="table-tools">${v.invites?.length ? `<h3>${t("Seat invitations")}</h3>${v.invites.map(([id], i) => button("copy-" + i, esc(t("Copy invite for {player}", { player: id })))).join(" ")}` : ""}
+    ${button("leave", v.mode === "host" ? t("End hosted game") : t("Leave table"))}</footer>`;
 }
 export function lobby() {
-  return `<div class="lobby"><div class="lobby-art" aria-hidden="true">${trainArt}</div><h2>Take a seat</h2>
-    <p>Host a game on your machine, or join a friend with a private invitation.</p>
-    ${button("host", "Host a table", false, true)}${button("guest", "Join with an invite")}${button("solo", "Start a solo game")}
-    <hr><h3>Playground</h3><p>Try both seats with prepared hands and replay any move from the start of a scenario.</p>
-    <a href="/playground">Open playground ↗</a></div>`;
+  return `<div class="lobby"><div class="lobby-art" aria-hidden="true">${trainArt}</div><h2>${t("Take a seat")}</h2>
+    <p>${t("Host a game on your machine, or join a friend with a private invitation.")}</p>
+    ${button("host", t("Host a table"), false, true)}${button("guest", t("Join with an invite"))}${button("solo", t("Start a solo game"))}
+    <hr><h3>${t("Playground")}</h3><p>${t("Try both seats with prepared hands and replay any move from the start of a scenario.")}</p>
+    <a href="/playground">${t("Open playground ↗")}</a></div>`;
 }

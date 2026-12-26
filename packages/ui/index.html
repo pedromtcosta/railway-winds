@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f8f6ef">
-  <title>Europe · Railway Winds</title>
+  <title data-i18n>Europe · Railway Winds</title>
 </head>
 <body>
   <header class="masthead">
@@ -18,7 +18,11 @@
       </svg>
       <span>Railway <i>Winds</i></span>
     </div>
-    <nav class="mode-nav" aria-label="Table mode"><a href="/">Game table</a><a href="/playground">Playground</a></nav>
+    <nav class="mode-nav" aria-label="Table mode"><a href="/" data-i18n>Game table</a><a href="/playground" data-i18n>Playground</a></nav>
+    <select class="expand" id="language" aria-label="Language">
+      <option value="en" lang="en">English</option>
+      <option value="pt-BR" lang="pt-BR">Português (Brasil)</option>
+    </select>
     <button class="expand" id="sound" type="button" aria-pressed="true">Sound on</button>
     <button class="expand" id="fullscreen" type="button">
       <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 7.5v-4h4m5 0h4v4m0 5v4h-4m-5 0h-4v-4"/></svg>
@@ -27,10 +31,10 @@
   </header>
   <main>
     <div class="board-heading">
-      <h1>Europe</h1>
+      <h1 data-i18n>Europe</h1>
       <div class="inventory" aria-label="Board inventory">
-        <span><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6"/><circle cx="10" cy="10" r="2" fill="currentColor" stroke="none"/></svg><span id="city-count"></span> cities</span>
-        <span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m3 14 3-3m8-3 3-3"/><rect x="5" y="7.5" width="10" height="5" rx="1" transform="rotate(-32 10 10)"/></svg><span id="route-count"></span> routes</span>
+        <span><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6"/><circle cx="10" cy="10" r="2" fill="currentColor" stroke="none"/></svg><span id="city-count"></span> <span data-i18n>cities</span></span>
+        <span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m3 14 3-3m8-3 3-3"/><rect x="5" y="7.5" width="10" height="5" rx="1" transform="rotate(-32 10 10)"/></svg><span id="route-count"></span> <span data-i18n>routes</span></span>
       </div>
       <div class="map-controls" role="group" aria-label="Map zoom">
         <button id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out">−</button>
@@ -57,7 +61,7 @@
               <circle r="2.2" fill="#f7f4dd"/>
             </g>
           </svg>
-          <strong>Map key</strong><ul id="route-key" aria-label="Route types"></ul></div>
+          <strong data-i18n>Map key</strong><ul id="route-key" aria-label="Route types"></ul></div>
         <a class="attribution" href="https://www.naturalearthdata.com/">Natural Earth</a>
       </figcaption>
     </figure>
@@ -67,23 +71,23 @@
     </div>
     <div id="notice" role="status" aria-live="polite"></div>
     <dialog id="tunnel" aria-labelledby="tunnel-title">
-      <h2 id="tunnel-title" tabindex="-1" autofocus>Tunnel inspection</h2>
+      <h2 id="tunnel-title" tabindex="-1" autofocus data-i18n>Tunnel inspection</h2>
       <p id="tunnel-route"></p>
       <ol id="tunnel-draws" aria-label="Revealed train cards in draw order"></ol>
       <div id="tunnel-decision"></div>
       <p id="tunnel-error" role="alert"></p>
-      <form method="dialog"><button class="action">Back to table</button></form>
+      <form method="dialog"><button class="action" data-i18n>Back to table</button></form>
     </dialog>
     <div id="final-round" popover="manual" role="status">
-      <strong>Final round</strong><span>One last turn for each player.</span>
+      <strong data-i18n>Final round</strong><span data-i18n>One last turn for each player.</span>
     </div>
     <dialog id="standings" aria-labelledby="standings-title">
-      <header><h2 id="standings-title">Final standings</h2><form method="dialog"><button class="action">Back to table</button></form></header>
+      <header><h2 id="standings-title" data-i18n>Final standings</h2><form method="dialog"><button class="action" data-i18n>Back to table</button></form></header>
       <div id="score-sheet"></div>
     </dialog>
     <dialog id="setup"><form id="setup-form"></form></dialog>
     <dialog id="discard-view" aria-labelledby="discard-heading">
-      <header><h2 id="discard-heading">Discard pile</h2><form method="dialog"><button class="action">Close</button></form></header>
+      <header><h2 id="discard-heading" data-i18n>Discard pile</h2><form method="dialog"><button class="action" data-i18n>Close</button></form></header>
       <div id="discard-contents"></div>
     </dialog>
   </main>

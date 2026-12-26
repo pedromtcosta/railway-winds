@@ -9,6 +9,8 @@ bun run --filter @railway-winds/ui dev
 
 Open [the game table](http://127.0.0.1:3000/) for a solo game or a private multiplayer game. Each player runs their own local Bun server. Set `PORT` to use another port.
 
+Use the language selector in the header to switch between **English** and **Português (Brasil)** during play. Each browser remembers its own choice.
+
 ## Play with friends
 
 1. Choose **Host a table**. Enter two to five names in turn order, with yours first, and the WebSocket URL of your Nostr relay.

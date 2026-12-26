@@ -1,3 +1,4 @@
+import { playerName, t } from "./i18n";
 import type { PlayerState } from "@railway-winds/connection";
 import { esc, liveries } from "./cards";
 
@@ -16,7 +17,7 @@ let soundOn = localStorage.getItem("railway-sound") !== "off";
 export function soundControl() {
   const button = document.querySelector<HTMLButtonElement>("#sound")!;
   function show() {
-    button.textContent = soundOn ? "Sound on" : "Sound off";
+    button.textContent = soundOn ? t("Sound on") : t("Sound off");
     button.setAttribute("aria-pressed", String(soundOn));
   }
   button.onclick = () => {
@@ -59,7 +60,7 @@ function whistle() {
   }
 }
 /** Draw carriages onto the original spaces, and a station house at each occupied city. */
-export function paintPieces(state?: PlayerState, previous?: PlayerState) {
+export function paintPieces(state?: PlayerState, previous?: PlayerState, mode?: string) {
   const owners = new Map(state?.claimedRoutes.map(c => [c.routeId, c.playerId]));
   const color = (owner: string) => liveries[state!.players.findIndex(p => p.id === owner)];
   let built = false;
@@ -77,7 +78,7 @@ export function paintPieces(state?: PlayerState, previous?: PlayerState) {
       const carriage = document.createElementNS(ns, "g");
       carriage.setAttribute("class", "carriage" + (fresh ? " arrive" : ""));
       carriage.style.setProperty("--delay", index * 85 + "ms");
-      carriage.innerHTML = `<title>${esc(owner)}</title><g transform="scale(1.15)"><rect x="-10" y="-4.3" width="20" height="8.6" rx="2" fill="${color(owner)}" stroke="#35423a" stroke-width="1"/>
+      carriage.innerHTML = `<title>${esc(playerName(owner, mode))}</title><g transform="scale(1.15)"><rect x="-10" y="-4.3" width="20" height="8.6" rx="2" fill="${color(owner)}" stroke="#35423a" stroke-width="1"/>
         <path d="M-6 -1h3m2 0h3m2 0h3" stroke="#fff9e7" stroke-width="2.2"/><path d="M-7 4.5h3m8 0h3" stroke="#364139" stroke-width="2"/></g>`;
       space.append(carriage);
     });
@@ -114,7 +115,7 @@ export function paintPieces(state?: PlayerState, previous?: PlayerState) {
     const group = document.createElementNS(ns, "g");
     group.setAttribute("class", "station-house");
     group.setAttribute("transform", `translate(${c.getAttribute("cx")} ${c.getAttribute("cy")}) scale(1.25)`);
-    group.innerHTML = `<title>${esc(owner)} station</title><g class="${fresh ? "arrive" : ""}"><path d="M-6 0 0-6 6 0v5H-6Z" fill="${color(owner)}" stroke="#fff6dc" stroke-width="1.2"/><path d="M-1.3 5V1h2.6v4" fill="#34483f"/></g>`;
+    group.innerHTML = `<title>${esc(t("{owner} station", { owner: playerName(owner, mode) }))}</title><g class="${fresh ? "arrive" : ""}"><path d="M-6 0 0-6 6 0v5H-6Z" fill="${color(owner)}" stroke="#fff6dc" stroke-width="1.2"/><path d="M-1.3 5V1h2.6v4" fill="#34483f"/></g>`;
     g.append(group);
   });
   if (built) whistle();
@@ -126,7 +127,7 @@ export function flyCard(source: DOMRect, target: Element, content: string, color
   const card = document.createElement("div");
   card.className = "card-flight";
   card.innerHTML = `<div class="flight-front" style="background:${color}">${content}</div>` +
-    (flip ? '<div class="flight-back">Train deck</div>' : "");
+    (flip ? `<div class="flight-back">${t("Train deck")}</div>` : "");
   Object.assign(card.style, { left: source.left + "px", top: source.top + "px", width: source.width + "px", height: source.height + "px", background: "transparent" });
   document.body.append(card);
   if (flip) {

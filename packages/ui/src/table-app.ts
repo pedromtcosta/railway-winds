@@ -1,3 +1,4 @@
+import { count, localizeError, placeName, playerName, t } from "./i18n";
 import type { GameAction, Receipt } from "@railway-winds/connection";
 import type { TrainCard } from "@railway-winds/game-engine";
 import { available, esc, routeName, suggest, suitOf, suits, title, trainArt } from "./cards";
@@ -25,14 +26,17 @@ let draft = blank();
 const practiceDrafts = new Map<string, { revision: number; draft: Draft }>();
 let busy = false;
 let polling = false;
+let noticeText = () => "";
+let idleDesk = lobby;
 let noticeTimer: ReturnType<typeof setTimeout>;
 
 /** Announce move results and validation feedback without interrupting the table. */
-function tell(message: string, error = false) {
+function tell(message = () => "", error = false) {
   clearTimeout(noticeTimer);
-  notice.textContent = message;
+  noticeText = message;
+  notice.textContent = message();
   notice.classList.toggle("error", error);
-  notice.classList.toggle("visible", Boolean(message));
+  notice.classList.toggle("visible", Boolean(notice.textContent));
   noticeTimer = setTimeout(() => notice.classList.remove("visible"), error ? 9000 : 5500);
 }
 /** Call the loopback service with the capability for this browser tab. */
@@ -46,9 +50,17 @@ async function request<T>(path: string, body?: unknown, token = key): Promise<T>
   if (!res.ok) throw Object.assign(new Error(data.error ?? "Could not reach the local table."), { status: res.status });
   return data;
 }
-/** Refresh the desk and market without rebuilding the atlas or losing its zoom. */
+/** Restore game pieces, selections and the current notice after relabeling the board. */
+export function refreshTableLanguage() {
+  soundControl();
+  paintPieces(view?.state, undefined, view?.mode);
+  render();
+  notice.textContent = noticeText();
+}
+
+/** Paint the current private draft without submitting a move. */
 function render() {
-  panel.innerHTML = view ? desk(view, draft) : lobby();
+  panel.innerHTML = view ? desk(view, draft) : idleDesk();
   shelf.hidden = rack.hidden = !view;
   shelf.innerHTML = view ? market(view.state, view.connected, freshTurn(view.state)) : "";
   rack.innerHTML = view ? hand(view, draft) : "";
@@ -75,7 +87,7 @@ function selectBuild(task: "route" | "station", target: string) {
   if (!target || stationUnavailable || (route && !available(route, s, routes))) {
     draft.payment.clear();
     draft.manualPayment = false;
-    if (target) tell(stationUnavailable ? "This city has no available station placement." : "This track is unavailable to your seat.", true);
+    if (target) tell(() => t(stationUnavailable ? "This city has no available station placement." : "This track is unavailable to your seat."), true);
   } else if (!draft.manualPayment && !sameTarget) {
     const cost = route?.length ?? stationCost(view) ?? 0;
     draft.payment = new Set(suggest(s.hand.trainCards, cost, route?.color ?? "grey", route?.type === "ferry" ? route.requiredLocomotives : 0));
@@ -99,7 +111,7 @@ function update(next: TableView, previous?: TableView, restored?: Draft) {
     }
   }
   if (sameSeat && !previous.state.hand.offeredObjectives.length && s.hand.offeredObjectives.length) draft.ticketView.open = false;
-  paintPieces(s, previous?.state);
+  paintPieces(s, previous?.state, next.mode);
   render();
   updateOverlays(next, previous);
   signalTurn(turnCue(next), !previous);
@@ -129,7 +141,7 @@ async function switchSeat(playerId: string) {
     restored = { ...blank(), ticketView: saved.draft.ticketView, tickets: saved.draft.tickets,
       loans: saved.draft.loans, loanTrack: saved.draft.loanTrack };
   }
-  tell("");
+  tell();
   document.querySelectorAll(".card-flight").forEach(card => card.remove());
   update(next, before, restored);
   panel.querySelector<HTMLButtonElement>('[data-view-seat][aria-pressed="true"]')?.focus();
@@ -153,7 +165,7 @@ async function open(input: Record<string, unknown>) {
   key = result.key;
   sessionStorage.setItem(storage, key);
   practiceDrafts.clear();
-  tell("");
+  tell();
   paintPieces();
   update(result.view);
   if (old) await request("close", {}, old).catch(() => { });
@@ -161,16 +173,16 @@ async function open(input: Record<string, unknown>) {
   const scene = view?.scene;
   if (scene === "station") selectBuild("station", "Paris");
   if (scene === "parallel") selectBuild("route", "dieppe--london#2");
-  if (scene === "recycle") tell("Draw blind twice to use the last card and reshuffle the discards.");
+  if (scene === "recycle") tell(() => t("Draw blind twice to use the last card and reshuffle the discards."));
   if (scene === "tunnel" || scene === "failedTunnel") selectBuild("route", "venice--zurich");
   if (scene === "ferry") selectBuild("route", "dieppe--london");
-  if (scene === "market") tell("Take a colored card to trigger a three-locomotive market reset.");
-  if (scene === "endgame") tell("Play the two final turns, then decide which track to borrow at Paris.");
+  if (scene === "market") tell(() => t("Take a colored card to trigger a three-locomotive market reset."));
+  if (scene === "endgame") tell(() => t("Play the two final turns, then decide which track to borrow at Paris."));
   if (view?.mode === "host") {
-    tell("Your table is open. Copy each private invitation below.");
+    tell(() => t("Your table is open. Copy each private invitation below."));
   }
 }
-function cardMessage(card?: TrainCard) { return card ? title(suitOf(card)) : "Train card"; }
+function cardMessage(card?: TrainCard) { return card ? title(suitOf(card)) : t("Train card"); }
 /** Submit one command at the revision on screen. Only accepted moves trigger audiovisual feedback. */
 async function play(action: GameAction, source?: HTMLElement) {
   if (!view) return;
@@ -181,23 +193,30 @@ async function play(action: GameAction, source?: HTMLElement) {
   update(next, before);
   const outcome = receipt.route;
   if (outcome) {
-    const reveal = outcome.revealed.length ? " · Revealed " + outcome.revealed.map(c => title(suitOf(c))).join(", ") : "";
-    const status = { built: "Connection built", unaffordable: "Cannot pay surcharge · turn ended", declined: "Claim declined", "payment-required": "Extra payment required" };
-    tell(status[outcome.status] + " · " + routeName(outcome.route) + reveal);
+    const status = { built: "Connection built", unaffordable: "Cannot pay surcharge · turn ended", declined: "Claim declined", "payment-required": "Extra payment required" } as const;
+    tell(() => {
+      const cards = outcome.revealed.map(c => title(suitOf(c))).join(", ");
+      return [t(status[outcome.status]), routeName(outcome.route), cards && t("Revealed {cards}", { cards })].filter(Boolean).join(" · ");
+    });
   } else if (geometry && ["drawTrainCard", "purchaseTrainCard", "drawObjectives"].includes(action.type)) {
     const old = new Set(before.state.hand.trainCards.map(c => c.id));
     const card = action.type === "purchaseTrainCard" ? before.state.visibleTrainCards.find(c => c.id === action.cardId) :
       next.state.hand.trainCards.find(c => !old.has(c.id));
     const tickets = action.type === "drawObjectives";
     const target = tickets ? rack.querySelector(".objective-cards") : rack.querySelector(`[data-suit="${card && suitOf(card)}"]`) ?? rack;
-    if (target) flyCard(geometry, target, tickets ? "Objectives" : `<b>${cardMessage(card)}</b>${trainArt}`, card ? suits[suitOf(card)] : "#d6dec9", action.type === "drawTrainCard" && !!card);
+    if (target) flyCard(geometry, target, tickets ? t("Objectives") : `<b>${cardMessage(card)}</b>${trainArt}`, card ? suits[suitOf(card)] : "#d6dec9", action.type === "drawTrainCard" && !!card);
     const recycled = next.state.trainDeck.discardCount < before.state.trainDeck.discardCount;
-    tell(tickets ? "Choose which objectives to keep." : (recycled ? "Discards reshuffled. " : "") +
-      before.state.playerId + " drew " + (card ? cardMessage(card).toLowerCase() : "a train card") + ".");
-  } else if (action.type === "buildStation") tell("Station built in " + action.cityName + ".");
-  else if (action.type === "replaceObjectives") tell("Exchange complete. Choose at least two objectives to keep.");
-  else if (action.type === "keepObjectives") tell(action.ids.length + " objectives kept.");
-  else if (action.type === "passTurn") tell("Turn passed.");
+    tell(() => {
+      if (tickets) return t("Choose which objectives to keep.");
+      const drawn = !card ? t("a train card") : card.type === "locomotive" ? t("a locomotive") :
+        t("a {suit} train card", { suit: title(card.color).toLowerCase() });
+      const move = t("{player} drew {card}.", { player: playerName(before.state.playerId, before.mode), card: drawn });
+      return recycled ? t("Discards reshuffled.") + " " + move : move;
+    });
+  } else if (action.type === "buildStation") tell(() => t("Station built in {city}.", { city: placeName(action.cityName) }));
+  else if (action.type === "replaceObjectives") tell(() => t("Exchange complete. Choose at least two objectives to keep."));
+  else if (action.type === "keepObjectives") tell(() => count(action.ids.length, "1 objective kept.", "{n} objectives kept."));
+  else if (action.type === "passTurn") tell(() => t("Turn passed."));
 }
 /** Prevent duplicate submissions and restore a newer host snapshot after a stale move. */
 async function run(work: () => Promise<void>) {
@@ -211,12 +230,14 @@ async function run(work: () => Promise<void>) {
       if (!view || latest.state.playerId !== view.state.playerId || latest.state.revision !== view.state.revision || latest.connected !== view.connected) update(latest, view);
     } catch { }
     const message = error instanceof Error ? error.message : "Could not complete this move.";
-    tunnelError(message);
+    const connecting = dialog.open && (form.dataset.mode === "host" || form.dataset.mode === "guest");
+    const feedbackText = () => localizeError(message, connecting);
+    tunnelError(feedbackText());
     if (dialog.open) {
       const feedback = form.querySelector("[role=alert]");
-      if (feedback) feedback.textContent = message;
+      if (feedback) feedback.textContent = feedbackText();
     }
-    tell(message, true);
+    tell(feedbackText, true);
   } finally {
     busy = false;
     document.body.classList.remove("working");
@@ -226,20 +247,31 @@ async function run(work: () => Promise<void>) {
 /** Ask for the seats and relay, a private invitation, or confirmation before closing a table. */
 function showSetup(mode: "host" | "guest" | "leave") {
   form.dataset.mode = mode;
-  const fields = mode === "host" ? `<label class="field">Seating order (host first)<input name="players" required placeholder="Ada, Jules" maxlength="180"></label>
-    <label class="field">Nostr relay<input name="relay" required placeholder="wss://your-relay.example"></label>`:
-    mode === "guest" ? `<label class="field">Private seat invitation<textarea name="invite" required rows="5" placeholder="Paste the invitation from your host"></textarea></label>` :
-      `<p>${view?.mode === "host" ? "Ending this game disconnects the invited players." : "This closes the table on this machine."}</p>`;
-  const label = mode === "host" ? "Host a table" : mode === "guest" ? "Join a table" : view?.mode === "host" ? "End hosted game" : "Leave table";
-  form.innerHTML = `<h2>${label}</h2>${fields}<p role="alert"></p><div class="action-row"><button class="primary" type="submit">${label}</button><button type="button" class="action" data-do="cancel">Cancel</button></div>`;
+  const fields = mode === "host" ? `<label class="field">${t("Seating order (host first)")}<input name="players" required placeholder="Ada, Jules" maxlength="180"></label>
+    <label class="field">${t("Nostr relay")}<input name="relay" required placeholder="wss://your-relay.example"></label>`:
+    mode === "guest" ? `<label class="field">${t("Private seat invitation")}<textarea name="invite" required rows="5" placeholder="${t("Paste the invitation from your host")}"></textarea></label>` :
+      `<p>${view?.mode === "host" ? t("Ending this game disconnects the invited players.") : t("This closes the table on this machine.")}</p>`;
+  const label = t(mode === "host" ? "Host a table" : mode === "guest" ? "Join a table" : view?.mode === "host" ? "End hosted game" : "Leave table");
+  form.innerHTML = `<h2>${label}</h2>${fields}<p role="alert"></p><div class="action-row"><button class="primary" type="submit">${label}</button><button type="button" class="action" data-do="cancel">${t("Cancel")}</button></div>`;
   dialog.showModal();
 }
+// Native required-field messages otherwise follow the browser chrome's language.
+form.addEventListener("invalid", event => {
+  const field = event.target;
+  if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) || !field.validity.valueMissing) return;
+  const prompt = field.name === "players" ? "Enter the player names." : field.name === "relay" ? "Enter the relay URL." : "Paste your invitation.";
+  field.setCustomValidity(t(prompt));
+}, true);
+form.addEventListener("input", event => {
+  const field = event.target;
+  if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) field.setCustomValidity("");
+});
 form.onsubmit = e => {
   e.preventDefault();
   void run(async () => {
     const data = new FormData(form), mode = form.dataset.mode;
     const feedback = form.querySelector<HTMLElement>("[role=alert]")!;
-    if (mode !== "leave") feedback.textContent = "Connecting to the signaling relay…";
+    if (mode !== "leave") feedback.textContent = t("Connecting to the signaling relay…");
     if (mode === "leave") {
       await request("close", {});
       forget();
@@ -292,10 +324,10 @@ async function command(name: string, el: HTMLElement) {
       const value = JSON.stringify(invite[1]);
       try {
         await navigator.clipboard.writeText(value);
-        tell("Private invitation copied for " + invite[0] + ".");
+        tell(() => t("Private invitation copied for {player}.", { player: invite[0] }));
       }
       catch {
-        form.innerHTML = '<h2>Copy private invitation</h2><textarea readonly rows="5"></textarea><button class="action" type="button" data-do="cancel">Done</button>';
+        form.innerHTML = `<h2>${t("Copy private invitation")}</h2><textarea readonly rows="5"></textarea><button class="action" type="button" data-do="cancel">${t("Done")}</button>`;
         form.querySelector("textarea")!.value = value;
         dialog.showModal();
         form.querySelector("textarea")!.select();
@@ -411,18 +443,23 @@ discardView.addEventListener("close", () => {
 export async function startTable() {
   soundControl();
   document.querySelector(`.mode-nav a[href="${training ? "/playground" : "/"}"]`)?.setAttribute("aria-current", "page");
-  panel.innerHTML = "<p class='loading'>Opening table…</p>";
+  idleDesk = () => `<p class="loading">${t("Opening table…")}</p>`;
+  panel.innerHTML = idleDesk();
   if (key) try { update(await request<TableView>("state")); } catch (error) {
     if ((error as { status?: number; }).status === 404) forget();
     else {
-      tell("Could not reach the local table. Refresh to reconnect.", true);
+      tell(() => localizeError("Could not reach the local table. Refresh to reconnect."), true);
       return;
     }
   }
+  idleDesk = lobby;
   if (!view) {
     if (training) {
       await run(() => open({ mode: "playground", scene: "free" }));
-      if (!view) panel.innerHTML = '<div class="lobby"><h2>Playground unavailable</h2><p>Check that the local Bun server is running.</p><a href="/playground">Retry playground</a></div>';
+      if (!view) {
+        idleDesk = () => `<div class="lobby"><h2>${t("Playground unavailable")}</h2><p>${t("Check that the local Bun server is running.")}</p><a href="/playground">${t("Retry playground")}</a></div>`;
+        render();
+      }
     } else render();
   }
   setInterval(async () => {
@@ -437,7 +474,7 @@ export async function startTable() {
     } catch (error) {
       if (token === key && !busy && (error as { status?: number; }).status === 404) {
         forget();
-        tell("The local table has ended.", true);
+        tell(() => localizeError("The local table has ended."), true);
       }
     }
     finally { polling = false; }

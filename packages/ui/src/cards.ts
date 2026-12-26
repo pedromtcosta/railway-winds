@@ -1,3 +1,4 @@
+import { placeName, t, type Message } from "./i18n";
 import type { Route, TrainCard, TrainCardColor } from "@railway-winds/game-engine";
 import type { PlayerState } from "@railway-winds/connection";
 
@@ -16,8 +17,10 @@ export const suits: Record<Suit, string> = {
 };
 export const liveries = ["#477d70", "#ae614f", "#6975a1", "#ad8444", "#825e87"];
 export const suitOf = (card: TrainCard): Suit => card.type === "locomotive" ? "locomotive" : card.color;
-export const title = (s: string) => s.slice(0, 1).toUpperCase() + s.slice(1);
-export const routeName = (route: Route) => route.endpoints.map(c => c.name).join(" – ");
+const suitNames = { black: "Black", blue: "Blue", green: "Green", orange: "Orange", pink: "Pink",
+  red: "Red", white: "White", yellow: "Yellow", grey: "Grey", locomotive: "Locomotive" } as const satisfies Record<Suit | "grey", Message>;
+export const title = (suit: keyof typeof suitNames) => t(suitNames[suit]);
+export const routeName = (route: Route) => route.endpoints.map(c => placeName(c.name)).join(" – ");
 /** Escape all names and public or private IDs before inserting them in markup. */
 export function esc(value: string | number) {
   return String(value).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);

@@ -1,3 +1,5 @@
+import { count, placeName, t } from "./i18n";
+import { routeName } from "./cards";
 import { geoGraticule, geoPath } from "d3-geo";
 import { feature, mesh } from "topojson-client";
 import type { GeometryCollection, Topology } from "topojson-specification";
@@ -57,7 +59,7 @@ function regions() {
   ];
   return labels.map(([label, lon, lat, style]) => {
     const { x, y } = project([lon, lat]);
-    return `<text class="${style}" data-region data-x="${x}" data-y="${y}">${label}</text>`;
+    return `<text class="${style}" data-region data-x="${x}" data-y="${y}">${placeName(label)}</text>`;
   }).join("");
 }
 
@@ -84,8 +86,9 @@ export function spaceSymbol(type: RouteType, color: RouteColor, angle = 0) {
 /** Render one lane, marking one space per locomotive in this ferry's minimum payment. */
 export function trackSpaces({ route, spaces }: Track) {
   const minimum = route.type === "ferry" ? route.requiredLocomotives : 0;
-  const cost = minimum ? ` · ${minimum} locomotive${minimum === 1 ? "" : "s"} required` : "";
-  const title = `${route.endpoints.map(c => c.name).join(" – ")} · ${route.type} · ${route.length} spaces${cost}`;
+  const cost = minimum ? " · " + count(minimum, "1 locomotive required", "{n} locomotives required") : "";
+  const types = { regular: "Regular", grey: "Grey", ferry: "Ferry", underground: "Underground" } as const;
+  const title = `${routeName(route)} · ${t(types[route.type]).toLowerCase()} · ${count(route.length, "1 space", "{n} spaces")}${cost}`;
   const marks = spaces.map((p, i) => {
     const type = route.type === "ferry" && i >= minimum ? "grey" : route.type;
     return `<g class="space" transform="translate(${p.x} ${p.y}) rotate(${p.angle})">${spaceSymbol(type, route.color, p.angle)}</g>`;
@@ -104,7 +107,7 @@ function railways() {
 function stations() {
   return cities.map(city => `<g class="station" data-city="${city.name}">
     <circle cx="${city.x}" cy="${city.y}" r="4.9"/><circle class="station-core" cx="${city.x}" cy="${city.y}" r="1.8"/>
-    <text class="city-label" data-x="${city.x}" data-y="${city.y}">${city.name}</text></g>`).join("");
+    <text class="city-label" data-x="${city.x}" data-y="${city.y}">${placeName(city.name)}</text></g>`).join("");
 }
 
 /** Measure the rendered font, including italics and tracking, before choosing a clear label position. */
@@ -131,10 +134,10 @@ function placeNames(svg: SVGSVGElement) {
   }
 }
 
-/** Build the locally bundled atlas layers once. Navigation only changes the SVG viewBox. */
+/** Build the locally bundled atlas with labels in the active language. Navigation only changes the SVG viewBox. */
 export function drawBoard(svg: SVGSVGElement) {
-  svg.innerHTML = `<title id="map-title">Europe railway board</title>
-    <desc id="map-description">${cities.length} cities and ${tracks.length} routes. Each rectangle represents one empty train space.</desc>
+  svg.innerHTML = `<title id="map-title">${t("Europe railway board")}</title>
+    <desc id="map-description">${t("{cities} cities and {routes} routes. Each rectangle represents one empty train space.", { cities: cities.length, routes: tracks.length })}</desc>
     <defs><pattern id="water" width="12" height="8" patternUnits="userSpaceOnUse">
       <path d="M1 4h3 M8 0h2" stroke="#f0f5ea" opacity=".32" stroke-width=".85"/></pattern></defs>
     <g aria-hidden="true">${geography()}${regions()}</g>${railways()}${stations()}`;

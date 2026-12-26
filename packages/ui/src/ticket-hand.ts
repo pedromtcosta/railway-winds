@@ -1,3 +1,4 @@
+import { placeName, t } from "./i18n";
 import type { PlayerState } from "@railway-winds/connection";
 import type { ObjectiveCard } from "@railway-winds/game-engine";
 import { connectingTracks } from "@railway-winds/game-engine/scoring";
@@ -50,9 +51,9 @@ function ticket(card: ObjectiveCard, d: Draft, owned: boolean) {
   const selected = owned ? d.ticketView.selected : d.tickets;
   const [from, to] = card.endpoints;
   return `<label class="objective-card" style="--ticket-ink:${ticketInk(card, d.ticketView)}">
-    <span class="ticket-stops"><span>${esc(from.name)}</span><span>${esc(to.name)}</span></span>
+    <span class="ticket-stops"><span>${esc(placeName(from.name))}</span><span>${esc(placeName(to.name))}</span></span>
     <span class="ticket-stub"><input type="checkbox" ${owned ? "data-preview" : "data-ticket"}="${esc(card.id)}"
-      aria-label="${esc(from.name)} to ${esc(to.name)}, ${card.points} points" ${selected.has(card.id) ? "checked" : ""}>
+      aria-label="${esc(t("{from} to {to}, {n} points", { from: placeName(from.name), to: placeName(to.name), n: card.points }))}" ${selected.has(card.id) ? "checked" : ""}>
       <strong>${card.points}<small>pts</small></strong></span></label>`;
 }
 
@@ -60,8 +61,8 @@ function ticket(card: ObjectiveCard, d: Draft, owned: boolean) {
 export function objectiveHand(v: TableView, d: Draft) {
   const s = v.state, opening = s.hand.opening !== "ready", offer = offerFor(s);
   if (d.ticketView.open && !opening) {
-    return `<div class="section-heading"><h2>Your tickets</h2>
-      <button class="action" data-do="back-to-cards">${offer.length ? "Back to offer" : "Back to cards"}</button></div>
+    return `<div class="section-heading"><h2>${t("Your tickets")}</h2>
+      <button class="action" data-do="back-to-cards">${offer.length ? t("Back to offer") : t("Back to cards")}</button></div>
       <div class="objective-cards">${s.hand.objectives.map(c => ticket(c, d, true)).join("")}</div>`;
   }
   if (!offer.length) return;
@@ -69,10 +70,10 @@ export function objectiveHand(v: TableView, d: Draft) {
   const canChoose = v.connected && (opening ? s.openingPlayerId : s.currentPlayerId) === s.playerId;
   const canExchange = canChoose && d.tickets.size > 0 && d.tickets.size <= s.objectiveDeck.drawCount;
   return `<section class="ticket-offer" aria-labelledby="offer-title"><div class="section-heading">
-    <h2 id="offer-title">${opening ? "Opening objectives" : "Choose objectives"}</h2>
-    ${opening ? "" : `<button class="action" data-do="view-tickets">Your tickets (${s.hand.objectives.length})</button>`}</div>
-    <p class="offer-hint">Keep at least ${minimum}.${opening && s.hand.opening === "dealt" ? " You may exchange selected tickets once." : ""}</p>
+    <h2 id="offer-title">${opening ? t("Opening objectives") : t("Choose objectives")}</h2>
+    ${opening ? "" : `<button class="action" data-do="view-tickets">${t("Your tickets")} (${s.hand.objectives.length})</button>`}</div>
+    <p class="offer-hint">${t("Keep at least {n}.", { n: minimum })}${opening && s.hand.opening === "dealt" ? " " + t("You may exchange selected tickets once.") : ""}</p>
     <div class="objective-cards">${offer.map(c => ticket(c, d, false)).join("")}</div>
-    <div class="action-row"><button class="primary" data-do="keep" ${canChoose && d.tickets.size >= minimum ? "" : "disabled"}>Keep ${d.tickets.size} selected</button>
-    ${opening && s.hand.opening === "dealt" ? `<button class="action" data-do="exchange" ${canExchange ? "" : "disabled"}>Exchange selected</button>` : ""}</div></section>`;
+    <div class="action-row"><button class="primary" data-do="keep" ${canChoose && d.tickets.size >= minimum ? "" : "disabled"}>${t("Keep {n} selected", { n: d.tickets.size })}</button>
+    ${opening && s.hand.opening === "dealt" ? `<button class="action" data-do="exchange" ${canExchange ? "" : "disabled"}>${t("Exchange selected")}</button>` : ""}</div></section>`;
 }

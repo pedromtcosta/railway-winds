@@ -1,3 +1,4 @@
+import { count, playerName, t } from "./i18n";
 import type { PlayerState } from "@railway-winds/connection";
 import { esc, suitOf, suits, title, trainArt } from "./cards";
 import type { TableView } from "./session-types";
@@ -20,9 +21,9 @@ export function revealCards(reveal: NonNullable<ReturnType<typeof revealFor>>) {
   return reveal.revealed.map((card, index) => {
     const suit = suitOf(card), match = suit === "locomotive" || suit === reveal.color;
     return `<li class="tunnel-card" style="--delay:${index * 240}ms;--card:${suits[suit]}">
-      <div class="tunnel-back deck-back" aria-hidden="true">Train deck</div>
+      <div class="tunnel-back deck-back" aria-hidden="true">${t("Train deck")}</div>
       <div class="train-face"><b class="face-title">${title(suit)}</b>${trainArt}
-      <span>${match ? "+1 extra card" : "No match"}</span></div></li>`;
+      <span>${match ? t("+1 extra card") : t("No match")}</span></div></li>`;
   }).join("");
 }
 
@@ -30,11 +31,11 @@ export function revealCards(reveal: NonNullable<ReturnType<typeof revealFor>>) {
 export function tunnelDecision(v: TableView, reveal: NonNullable<ReturnType<typeof revealFor>>) {
   const p = v.state.pendingUnderground;
   if (reveal.status !== "payment-required") {
-    const text = { built: reveal.extraCost ? "Payment accepted. Connection built." : "No extra cards needed. Connection built.",
-      declined: "Claim declined. The turn has ended.", unaffordable: "Too few matching cards. The player keeps their hand and the turn ends." };
+    const text = { built: reveal.extraCost ? t("Payment accepted. Connection built.") : t("No extra cards needed. Connection built."),
+      declined: t("Claim declined. The turn has ended."), unaffordable: t("Too few matching cards. The player keeps their hand and the turn ends.") };
     return `<p>${text[reveal.status]}</p>`;
   }
-  if (!p || !v.connected) return `<p>Waiting for ${esc(reveal.playerId)} to decide.</p>`;
+  if (!p || !v.connected) return `<p>${esc(t("Waiting for {player} to decide.", { player: playerName(reveal.playerId, v.mode) }))}</p>`;
   const reserved = new Set(p.baseCards.map(c => c.id));
   const eligible = v.state.hand.trainCards.filter(c => !reserved.has(c.id) && (c.type === "locomotive" || suitOf(c) === p.color));
   const choices = [...new Set(eligible.map(suitOf))].map(suit => {
@@ -42,8 +43,8 @@ export function tunnelDecision(v: TableView, reveal: NonNullable<ReturnType<type
     return cards.map((card, index) => `<label class="tunnel-choice" style="--card:${suits[suit]}"><input type="checkbox"
       data-tunnel-card value="${esc(card.id)}">${title(suit)}${cards.length > 1 ? " " + (index + 1) : ""}</label>`).join("");
   }).join("");
-  return `<fieldset><legend>Choose ${p.extraCost} extra ${p.extraCost === 1 ? "card" : "cards"} to build</legend>
+  return `<fieldset><legend>${count(p.extraCost, "Choose 1 extra card to build", "Choose {n} extra cards to build")}</legend>
     <div class="tunnel-choices">${choices}</div></fieldset><div class="action-row">
-    <button class="primary" data-do="extra" disabled>Pay &amp; build</button>
-    <button class="action" data-do="decline">Decline &amp; end turn</button></div>`;
+    <button class="primary" data-do="extra" disabled>${esc(t("Pay & build"))}</button>
+    <button class="action" data-do="decline">${esc(t("Decline & end turn"))}</button></div>`;
 }

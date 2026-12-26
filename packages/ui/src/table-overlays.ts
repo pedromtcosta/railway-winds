@@ -64,7 +64,7 @@ export function clearOverlays() {
 /** Open the score sheet once all final station decisions have been committed. */
 export function showStandings(v: TableView) {
   if (v.state.phase !== "finished" || !v.state.scores || !v.state.result) return;
-  scores.querySelector("#score-sheet")!.innerHTML = scoreSheet(v.state.scores, v.state.result);
+  scores.querySelector("#score-sheet")!.innerHTML = scoreSheet(v.state.scores, v.state.result, v.mode);
   if (!scores.open) scores.showModal();
 }
 
