@@ -13,8 +13,8 @@ Use the language selector in the header to switch between **English** and **Port
 
 ## Play with friends
 
-1. Choose **Host a table**. Enter two to five names in turn order, with yours first, and the WebSocket URL of your Nostr relay.
-2. Copy each private invitation from the right side of the table and share it with the player named on it.
+1. Choose **Host a table** and select the number of players, including yourself (2–5). Keep the preselected Primal relay, select nos.lol, or choose **Custom relay…** and enter a WebSocket address. For a custom relay, look for one that allows public reads and writes for ephemeral events of kind `21178`. [Browse relays on nostr.watch](https://nostr.watch/).
+2. You play seat **#1**. Copy the private invitation for **#2** and send it to the friend who plays next. Repeat for each remaining seat. Each invitation includes the selected relay address.
 3. Each guest opens their own local game table, chooses **Join with an invite**, and pastes their invitation. The relay handles signaling and the existing WebRTC connection carries game actions.
 4. Choose opening objectives in seat order. Draw cards from the market on the left. To build, select a track or city on the map or in **Map selection**, adjust the suggested payment using your cards below the board, then choose **Build connection** or **Build station** on the right. Each hand card shows how many you own and how many you have selected.
 

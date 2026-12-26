@@ -8,6 +8,7 @@ export const errors: Readonly<Record<string, string>> = {
   "Invalid URL": "O endereço do relay é inválido.",
   "Enter a WebSocket relay URL.": "Informe um endereço WebSocket para o relay.",
   "Enter two to five player names in seating order.": "Informe de dois a cinco nomes na ordem em que vão jogar.",
+  "Choose two to five players, including the host.": "Escolha de dois a cinco jogadores, incluindo o anfitrião.",
   "Player IDs must be unique.": "Cada jogador precisa ter um nome diferente.",
   "The host needs a seat at the table.": "Inclua o anfitrião na lista de jogadores.",
   "Could not reach the local table.": "Não foi possível acessar a mesa local.",

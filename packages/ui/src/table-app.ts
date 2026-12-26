@@ -5,6 +5,7 @@ import { available, esc, routeName, suggest, suitOf, suits, title, trainArt } fr
 import { blank, desk, freshTurn, hand, lobby, routeFor, routes, stationCost, type Draft } from "./desk";
 import { highlightedTickets, offerFor } from "./ticket-hand";
 import { market, discardContents } from "./card-display";
+import { hostPlayerCounts, publicRelays } from "./hosting";
 import { paintObjectives } from "./objective-overlay";
 import { flyCard, paintPieces, signalTurn, soundControl } from "./table-motion";
 import { clearOverlays, extraPayment, inspectTunnel, showStandings, tunnelError, updateOverlays } from "./table-overlays";
@@ -247,20 +248,34 @@ async function run(work: () => Promise<void>) {
 /** Ask for the seats and relay, a private invitation, or confirmation before closing a table. */
 function showSetup(mode: "host" | "guest" | "leave") {
   form.dataset.mode = mode;
-  const fields = mode === "host" ? `<label class="field">${t("Seating order (host first)")}<input name="players" required placeholder="Ada, Jules" maxlength="180"></label>
-    <label class="field">${t("Nostr relay")}<input name="relay" required placeholder="wss://your-relay.example"></label>`:
+  const fields = mode === "host" ? `<label class="field">${t("Players, including you")}<select name="playerCount">
+      ${hostPlayerCounts.map(n => `<option>${n}</option>`).join("")}</select></label>
+    <p>${t("You take seat #1. Send one private invitation to each friend in turn order.")}</p>
+    <label class="field">${t("Nostr relay")}<select name="relay">
+      ${publicRelays.map(url => `<option>${url}</option>`).join("")}<option value="custom">${t("Custom relay…")}</option></select></label>
+    <label class="field" hidden>${t("Relay address")}<input name="customRelay" type="url" required disabled placeholder="wss://relay.example"></label>
+    <p>${t("The relay helps guests connect. Its address is included in every invitation.")}
+      <a href="https://nostr.watch/" target="_blank" rel="noopener noreferrer">${t("Find a relay on nostr.watch")}</a></p>` :
     mode === "guest" ? `<label class="field">${t("Private seat invitation")}<textarea name="invite" required rows="5" placeholder="${t("Paste the invitation from your host")}"></textarea></label>` :
       `<p>${view?.mode === "host" ? t("Ending this game disconnects the invited players.") : t("This closes the table on this machine.")}</p>`;
   const label = t(mode === "host" ? "Host a table" : mode === "guest" ? "Join a table" : view?.mode === "host" ? "End hosted game" : "Leave table");
   form.innerHTML = `<h2>${label}</h2>${fields}<p role="alert"></p><div class="action-row"><button class="primary" type="submit">${label}</button><button type="button" class="action" data-do="cancel">${t("Cancel")}</button></div>`;
   dialog.showModal();
 }
+form.addEventListener("change", event => {
+  const picker = event.target;
+  if (!(picker instanceof HTMLSelectElement) || picker.name !== "relay") return;
+  const input = form.querySelector<HTMLInputElement>('[name="customRelay"]')!;
+  input.disabled = picker.value !== "custom";
+  input.closest("label")!.hidden = input.disabled;
+  if (!input.disabled) input.focus();
+});
 // Native required-field messages otherwise follow the browser chrome's language.
 form.addEventListener("invalid", event => {
   const field = event.target;
-  if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) || !field.validity.valueMissing) return;
-  const prompt = field.name === "players" ? "Enter the player names." : field.name === "relay" ? "Enter the relay URL." : "Paste your invitation.";
-  field.setCustomValidity(t(prompt));
+  if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return;
+  if (field.name === "customRelay") field.setCustomValidity(t("Enter a WebSocket relay URL."));
+  else if (field.validity.valueMissing) field.setCustomValidity(t("Paste your invitation."));
 }, true);
 form.addEventListener("input", event => {
   const field = event.target;
@@ -278,8 +293,11 @@ form.onsubmit = e => {
       dialog.close();
       return;
     }
-    if (mode === "host") await open({ mode, players: String(data.get("players")).split(",").map(p => p.trim()), relayUrl: String(data.get("relay")).trim() });
-    else {
+    if (mode === "host") {
+      const relay = data.get("relay");
+      const relayUrl = relay === "custom" ? String(data.get("customRelay")).trim() : relay;
+      await open({ mode, playerCount: Number(data.get("playerCount")), relayUrl });
+    } else {
       let invite;
       try { invite = JSON.parse(String(data.get("invite"))); } catch { throw new Error("Paste the complete JSON invitation from your host."); }
       await open({ mode: "guest", invite });

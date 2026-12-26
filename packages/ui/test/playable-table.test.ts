@@ -419,17 +419,52 @@ test("a shared station track needs an endpoint, and only eligible lanes can chan
   expect(stationOptions(tab.view)).toEqual([]);
 });
 
+test("hosting reserves a private invitation for every guest in seating order", async () => {
+  const relay = localRelay(), tab = browser();
+  try {
+    // Each supported table size produces one fewer invite than seats. The host always plays first.
+    for (const size of [2, 3, 4, 5]) {
+      await tab.open({ mode: "host", playerCount: size, relayUrl: relay.url });
+      const ids = Array.from({ length: size }, (_, i) => `#${i + 1}`);
+      const invites = tab.view.invites!;
+      expect(tab.view.state.players.map(p => p.id)).toEqual(ids);
+      expect(tab.view.state.openingPlayerId).toBe(ids[0]);
+      expect(invites.map(([id]) => id)).toEqual(ids.slice(1));
+      expect(new Set(invites.map(([, invite]) => invite.seatSecret)).size).toBe(size - 1);
+      await tab.close();
+    }
+    // Previously installed clients can still open their explicitly named seats.
+    await tab.open({ mode: "host", players: ["Ada", "Jules"], relayUrl: relay.url });
+    expect(tab.view.invites!.map(([id]) => id)).toEqual(["Jules"]);
+    await tab.close();
+  } finally { relay.close(); }
+});
+
+test("an invalid player count or custom relay is rejected before connecting", async () => {
+  const tab = browser();
+  for (const playerCount of [undefined, null, 1, 6, 2.5, "3"]) {
+    await expect(tab.open({ mode: "host", playerCount, relayUrl: "invalid" })).rejects.toThrow("two to five players");
+  }
+  for (const relayUrl of ["", "relay.example", "https://relay.example"]) {
+    await expect(tab.open({ mode: "host", playerCount: 3, relayUrl })).rejects.toThrow("WebSocket relay URL");
+  }
+});
+
 test("host and guest browsers join the same table, see private hands, and share remote moves", async () => {
   // Only signaling uses the local relay. The guest's actions travel over the real peer data channel.
   const relay = localRelay(), api = tableApi(), host = browser(api), guest = browser(api);
   try {
-    await host.open({ mode: "host", players: ["Ada", "Jules"], relayUrl: relay.url });
+    await host.open({ mode: "host", playerCount: 2, relayUrl: relay.url });
+    expect(host.view.state.playerId).toBe("#1");
+    expect(host.view.state.openingPlayerId).toBe("#1");
+    expect(host.view.invites!.map(([player]) => player)).toEqual(["#2"]);
     const invite: SeatInvite = host.view.invites![0][1];
+    expect(invite.relayUrl).toBe(relay.url);
     await guest.open({ mode: "guest", invite });
-    expect((await guest.request("seat", { playerId: "Ada" })).status).toBe(403);
-    expect((await host.request("seat", { playerId: "Jules" })).status).toBe(403);
+    expect((await guest.request("seat", { playerId: "#1" })).status).toBe(403);
+    expect((await host.request("seat", { playerId: "#2" })).status).toBe(403);
     expect(guest.view.invites).toBeUndefined();
-    expect(guest.view.state.playerId).toBe("Jules");
+    expect(guest.view.state.playerId).toBe("#2");
     expect(guest.view.state.hand.trainCards.some(c => host.view.state.hand.trainCards.some(h => h.id === c.id))).toBe(false);
     await host.play({ type: "keepObjectives", ids: host.view.state.hand.objectives.slice(0, 2).map(c => c.id) });
     async function received(tab: ReturnType<typeof browser>, revision: number) {
@@ -447,7 +482,7 @@ test("host and guest browsers join the same table, see private hands, and share 
     await host.play({ type: "drawTrainCard" });
     await host.play({ type: "drawTrainCard" });
     await received(guest, 4);
-    expect(guest.view.state.currentPlayerId).toBe("Jules");
+    expect(guest.view.state.currentPlayerId).toBe("#2");
     await guest.play({ type: "drawObjectives" });
     await guest.play({ type: "keepObjectives", ids: [guest.view.state.hand.offeredObjectives[0].id] });
     await received(host, 6);

@@ -1,5 +1,6 @@
 import { hostGame, joinGame, Table, type GameAction, type PeerOptions, type Receipt } from "@railway-winds/connection";
 import { practice } from "./practice";
+import { hostPlayerCounts, publicRelays } from "../src/hosting";
 import { scenes, type Scene } from "../src/scenes";
 import type { TableView } from "../src/session-types";
 
@@ -14,8 +15,25 @@ interface Session {
 
 /** Accept WebSocket relays supported by the connection layer. */
 function relay(value: unknown) {
-  if (typeof value !== "string" || !["ws:", "wss:"].includes(new URL(value).protocol)) throw new Error("Enter a WebSocket relay URL.");
+  if (typeof value !== "string" || !URL.canParse(value) || !["ws:", "wss:"].includes(new URL(value).protocol)) {
+    throw new Error("Enter a WebSocket relay URL.");
+  }
   return value;
+}
+
+/** Assign stable seats before the opening deal. Older local clients can still send named seats. */
+function hostPlayers(input: Record<string, unknown>): string[] {
+  if (input.playerCount !== undefined || input.players === undefined) {
+    if (typeof input.playerCount !== "number" || !hostPlayerCounts.includes(input.playerCount)) {
+      throw new Error("Choose two to five players, including the host.");
+    }
+    return Array.from({ length: input.playerCount }, (_, i) => `#${i + 1}`);
+  }
+  if (!Array.isArray(input.players) || !hostPlayerCounts.includes(input.players.length) ||
+    !input.players.every(p => typeof p === "string" && p.trim().length && p.length <= 32)) {
+    throw new Error("Enter two to five player names in seating order.");
+  }
+  return input.players.map(p => p.trim());
 }
 
 /** Create a loopback API with an independent capability for every game or playground. */
@@ -56,12 +74,9 @@ export function tableApi() {
     let seat: Awaited<ReturnType<typeof hostGame | typeof joinGame>>;
     const mode = input.mode;
     if (mode === "host") {
-      if (!Array.isArray(input.players) || input.players.length < 2 || input.players.length > 5 ||
-        !input.players.every(p => typeof p === "string" && p.trim().length && p.length <= 32)) {
-        throw new Error("Enter two to five player names in seating order.");
-      }
-      const players: string[] = input.players.map(p => p.trim());
-      seat = await hostGame({ players, hostId: players[0], relayUrl: relay(input.relayUrl), peerOptions });
+      const players = hostPlayers(input);
+      const relayUrl = relay(input.relayUrl === undefined ? publicRelays[0] : input.relayUrl);
+      seat = await hostGame({ players, hostId: players[0], relayUrl, peerOptions });
     } else if (mode === "guest") {
       const invite = input.invite;
       if (!invite || typeof invite !== "object" || !("seatSecret" in invite) || typeof invite.seatSecret !== "string" ||
