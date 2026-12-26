@@ -20,7 +20,9 @@ Keep the local Bun processes running. Refreshing the same browser tab restores i
 
 ## Playground
 
-Open [the playground](http://127.0.0.1:3000/playground) to operate both seats. The desk follows the acting player. Choosing a scenario or pressing **Reset** deals that scenario again in its own practice session.
+Open [the playground](http://127.0.0.1:3000/playground). **Free play** starts a shuffled two-player Europe game. Choose opening objectives for Ada, then use **View as** to switch to Jules and choose theirs. Your view stays on the selected player until you switch. Between turns you can inspect that player's tickets, hand, and the public board. **Reset** starts a fresh game in the selected scenario.
+
+Check objectives during a deal to see their cities connected in matching colors. Under **Tickets**, select one objective to trace it on the map. Select it again to clear the line.
 
 - **Opening deal** and **Extra objectives** let you exchange, keep and discard tickets.
 - **Locomotive market reset** starts with two visible locomotives. Take a colored card to trigger the redeal. **Discard reshuffle** starts with one blind card above the discards.

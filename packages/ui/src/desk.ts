@@ -11,6 +11,7 @@ export interface Draft {
   target: string;
   payment: Set<string>;
   tickets: Set<string>;
+  previewTicket?: string;
   loans: Map<string, string>;
 }
 export const blank = (): Draft => ({ tab: "turn", target: "", payment: new Set(), tickets: new Set(), loans: new Map() });
@@ -25,12 +26,25 @@ const button = (action: string, label: string, off = false, primary = false) =>
 const option = (id: string, label: string, current: string) => `<option value="${esc(id)}" ${id === current ? "selected" : ""}>${esc(label)}</option>`;
 export const stationCost = (v: TableView) => v.rules.stationRules?.costs[v.state.stations.filter(s => s.playerId === v.state.playerId).length];
 
-/** Compact ticket with its two cities, points and an optional check box. */
-function ticket(card: ObjectiveCard, selected?: Set<string>) {
+/** The offer order keeps each checkbox and map ink paired as other tickets are toggled. */
+const inks = ["#ce2870", "#007cc9", "#cf5900", "#008571"];
+const ticketInk = (index: number) => inks[index % inks.length];
+const offerFor = (s: PlayerState) => s.phase === "opening" && s.openingPlayerId === s.playerId ? s.hand.objectives : s.hand.offeredObjectives;
+
+/** A pending choice can show several tickets. An owned-ticket preview always shows one. */
+export function highlightedTickets(s: PlayerState, d: Draft) {
+  const offer = offerFor(s);
+  const choosing = d.tab === "turn" && offer.length > 0;
+  return (choosing ? offer : s.hand.objectives).flatMap((card, index) =>
+    (choosing ? d.tickets.has(card.id) : d.previewTicket === card.id) ? [{ card, ink: ticketInk(index) }] : []);
+}
+
+/** Pair each map highlight with the ink on its ticket control. */
+function ticket(card: ObjectiveCard, index: number, checked: boolean, owned = false) {
   const text = `<span class="ticket-stops">${esc(card.endpoints[0].name)} <i>—</i> ${esc(card.endpoints[1].name)}</span>
     <strong>${card.points}<small> pts</small></strong>`;
-  return selected ? `<label class="ticket"><input type="checkbox" data-ticket="${esc(card.id)}" ${selected.has(card.id) ? "checked" : ""}>${text}</label>`
-    : `<div class="ticket">${text}</div>`;
+  return `<label class="ticket" style="--ticket-ink:${ticketInk(index)}"><input type="checkbox" ${owned ? "data-preview" : "data-ticket"}="${esc(card.id)}"
+    ${checked ? "checked" : ""}>${text}</label>`;
 }
 /** Source decks and the five live market slots, with engine turn limits reflected in the controls. */
 export function market(s: PlayerState, online: boolean) {
@@ -82,9 +96,9 @@ function turn(v: TableView, d: Draft) {
   if (active !== s.playerId) return `<h3>Waiting for ${esc(active ?? "the table")}</h3><p>You can inspect your tickets and the board.</p>`;
   const opening = s.phase === "opening";
   if (opening || s.hand.offeredObjectives.length) {
-    const offer = opening ? s.hand.objectives : s.hand.offeredObjectives, min = opening ? 2 : 1;
+    const offer = offerFor(s), min = opening ? 2 : 1;
     return `<h3>${opening ? "Opening objectives" : "Choose objectives"}</h3><p>Keep at least ${min}.${opening && s.hand.opening === "dealt" ? " You may exchange selected tickets once before keeping." : ""}</p>
-      <div class="ticket-list">${offer.map(t => ticket(t, d.tickets)).join("")}</div><div class="action-row">${button("keep", `Keep ${d.tickets.size} selected`, d.tickets.size < min, true)}
+      <div class="ticket-list">${offer.map((t, i) => ticket(t, i, d.tickets.has(t.id))).join("")}</div><div class="action-row">${button("keep", `Keep ${d.tickets.size} selected`, d.tickets.size < min, true)}
       ${opening && s.hand.opening === "dealt" ? button("exchange", "Exchange selected", !d.tickets.size || d.tickets.size > s.objectiveDeck.drawCount) : ""}</div>`;
   }
   const pending = s.pendingUnderground;
@@ -129,12 +143,14 @@ export function desk(v: TableView, d: Draft) {
     const track = routeFor(c.routeId);
     return points + (track ? v.rules.endgame.routePoints[track.length] ?? 0 : 0);
   }, 0);
-  return `${practice ? `<div class="scenario"><label>Practice scenario<select id="scene">${Object.entries(scenes).map(([k, name]) => option(k, name, v.scene!)).join("")}</select></label>${button("restart", "Reset")}</div>` : ""}
+  return `${practice ? `<div class="scenario"><label>Practice scenario<select id="scene">${Object.entries(scenes).map(([k, name]) => option(k, name, v.scene!)).join("")}</select></label>${button("restart", "Reset")}</div>
+    <div class="seat-picker" role="group" aria-label="View as player"><span>View as</span>${s.players.map(p =>
+      `<button type="button" data-view-seat="${esc(p.id)}" aria-pressed="${p.id === s.playerId}">${esc(p.id)}</button>`).join("")}</div>` : ""}
     <div class="seat-banner"><div><span>${phaseNames[s.phase]} ${s.finalTurnsRemaining ? " · " + s.finalTurnsRemaining + " turns left" : ""}</span>
     <h2><i style="background:${liveries[s.players.findIndex(p => p.id === s.playerId)]}"></i>${esc(s.playerId)}</h2></div><div class="pieces"><b>${me.trains}</b><span>trains left</span></div></div>
     <div class="seat-stats"><span>${routePoints} track points</span><span>${stationsLeft} stations left</span></div>
     <div class="desk-tabs" role="group" aria-label="Player desk views">${(["turn", "tickets", "table"] as const).map(t => `<button data-tab="${t}" aria-pressed="${t === d.tab}">${t === "turn" ? (s.phase === "finished" ? "Scores" : "Turn") : t === "tickets" ? "Tickets · " + s.hand.objectives.length : "Table"}</button>`).join("")}</div>
-    <div class="desk-body">${d.tab === "turn" ? turn(v, d) : d.tab === "table" ? roster(v) : `<h3>Your objectives</h3><div class="ticket-list">${s.hand.objectives.map(c => ticket(c)).join("")}</div>`}</div>
+    <div class="desk-body">${d.tab === "turn" ? turn(v, d) : d.tab === "table" ? roster(v) : `<h3>Your objectives</h3><p>Select a ticket to show its cities on the map.</p><div class="ticket-list">${s.hand.objectives.map((c, i) => ticket(c, i, d.previewTicket === c.id, true)).join("")}</div>`}</div>
     ${hand(v, d)}<div class="turn-order" aria-label="Seating order">${s.players.map((p, i) => `<span data-seat="${esc(p.id)}" class="${p.id === active ? "active" : ""}"><i style="background:${liveries[i]}"></i>${esc(p.id)}</span>`).join("")}</div>`;
 }
 export function lobby() {

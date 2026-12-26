@@ -2,8 +2,9 @@ import { expect, test } from "bun:test";
 import type { GameAction, Receipt, SeatInvite } from "@railway-winds/connection";
 import { localRelay } from "../../connection/test/loopback";
 import { tableApi } from "../server/sessions";
-import { routes } from "../src/desk";
-import { suggest } from "../src/cards";
+import { blank, desk, highlightedTickets, market, routes } from "../src/desk";
+import { esc, suggest, suits } from "../src/cards";
+import { objectiveOverlay } from "../src/objective-overlay";
 import type { TableView } from "../src/session-types";
 
 /** Drive the same JSON API as the browser, preserving a distinct seat token and revision for each tab. */
@@ -32,12 +33,13 @@ function browser(api = tableApi()) {
     },
     async play(action: GameAction) {
       const result = await data<{ receipt: Receipt; view: TableView; }>("play", {
-        revision: view.state.revision, id: crypto.randomUUID(), action,
+        revision: view.state.revision, playerId: view.state.playerId, id: crypto.randomUUID(), action,
       });
       view = result.view;
       return result.receipt;
     },
     async refresh() { view = await data<TableView>("state"); },
+    async select(playerId: string) { view = await data<TableView>("seat", { playerId }); },
     close: () => data("close", {}),
     request,
   };
@@ -47,6 +49,7 @@ test("a private browser session enforces opening choices, revision and market ru
   // A second tab with no session capability cannot read this player's hand or spend their cards.
   const api = tableApi(), tab = browser(api), outsider = browser(api);
   await tab.open({ mode: "solo" });
+  expect((await tab.request("seat", { playerId: "Ada" })).status).toBe(403);
   expect((await outsider.request("state")).status).toBe(404);
   expect((await api(new Request("http://127.0.0.1:3000/api/open", {
     method: "POST", headers: { origin: "https://example.com", "content-type": "application/json" }, body: '{"mode":"solo"}',
@@ -67,6 +70,95 @@ test("a private browser session enforces opening choices, revision and market ru
   expect((await tab.request("state")).status).toBe(404);
 });
 
+test("free play deals both openings in order and keeps the viewer in their chosen seat between turns", async () => {
+  const tab = browser();
+  await tab.open({ mode: "playground", scene: "free" });
+  const ada = tab.view.state;
+  expect(ada.revision).toBe(0);
+  expect(ada.hand.objectives).toHaveLength(4);
+  expect(ada.hand.trainCards).toHaveLength(4);
+  expect((await tab.request("seat", { playerId: "Unknown" })).status).toBe(400);
+
+  // Viewing the second deal exposes only Jules's cards. The opening order still belongs to the game.
+  await tab.select("Jules");
+  const jules = tab.view.state;
+  const keepTwo = () => tab.view.state.hand.objectives.slice(0, 2).map(t => t.id);
+  expect(jules.revision).toBe(ada.revision);
+  expect(jules.openingPlayerId).toBe("Ada");
+  expect(jules.hand.objectives).toHaveLength(4);
+  expect(jules.hand.objectives.some(t => ada.hand.objectives.some(a => a.id === t.id))).toBe(false);
+  expect(jules.hand.trainCards.some(t => ada.hand.trainCards.some(a => a.id === t.id))).toBe(false);
+  await expect(tab.play({ type: "keepObjectives", ids: keepTwo() })).rejects.toThrow("seating order");
+  await tab.select("Ada");
+  expect(tab.view.state.hand).toEqual(ada.hand);
+  await tab.play({ type: "replaceObjectives", ids: keepTwo() });
+  await tab.play({ type: "keepObjectives", ids: keepTwo() });
+  expect(tab.view.state.playerId).toBe("Ada");
+  expect(tab.view.state.openingPlayerId).toBe("Jules");
+
+  // A stale tab cannot submit a move in the newly selected player's name, even at the same revision.
+  await tab.select("Jules");
+  const revision = tab.view.state.revision;
+  const action = { type: "keepObjectives", ids: keepTwo() };
+  expect((await tab.request("play", { id: "stale-seat", revision, playerId: "Ada", action })).status).toBe(409);
+  await tab.play({ type: "replaceObjectives", ids: keepTwo() });
+  await tab.play({ type: "keepObjectives", ids: keepTwo() });
+  expect(tab.view.state.phase).toBe("turns");
+  expect(tab.view.state.currentPlayerId).toBe("Ada");
+  expect(tab.view.state.playerId).toBe("Jules");
+  await expect(tab.play({ type: "drawTrainCard" })).rejects.toThrow("turn");
+  await tab.select("Ada");
+  await tab.play({ type: "drawTrainCard" });
+  await tab.play({ type: "drawTrainCard" });
+  await tab.refresh();
+  expect(tab.view.state.playerId).toBe("Ada");
+  expect(tab.view.state.currentPlayerId).toBe("Jules");
+  expect(tab.view.state.hand.trainCards).toHaveLength(6);
+  await tab.select("Jules");
+  expect(tab.view.state.hand.trainCards).toEqual(jules.hand.trainCards);
+  await tab.play({ type: "drawTrainCard" });
+});
+
+test("ticket selections match the map ink, and an owned preview is independent of the offer", async () => {
+  const tab = browser();
+  await tab.open({ mode: "playground", scene: "objectives" });
+  const s = tab.view.state, d = blank();
+  const [first, second] = s.hand.offeredObjectives;
+  d.tickets = new Set([first.id, second.id]);
+  const marks = highlightedTickets(s, d);
+  expect(marks).toHaveLength(2);
+  expect(marks[0].ink).not.toBe(marks[1].ink);
+  for (const { card, ink } of marks) {
+    expect(desk(tab.view, d)).toContain(`--ticket-ink:${ink}"><input type="checkbox" data-ticket="${esc(card.id)}"`);
+    expect(objectiveOverlay(marks)).toContain(`stroke="${ink}"`);
+  }
+  // Deselecting the first offer keeps the other one's ink. A shared city gets two visible rings.
+  d.tickets.delete(first.id);
+  expect(highlightedTickets(s, d)).toEqual([marks[1]]);
+  const shared = objectiveOverlay([marks[0], { ...marks[1], card: first }]);
+  expect(shared).toContain('r="13.5"');
+  // Switching the private map preview never changes which tickets will be kept.
+  d.tab = "tickets";
+  for (const owned of s.hand.objectives) {
+    d.previewTicket = owned.id;
+    expect(highlightedTickets(s, d).map(h => h.card.id)).toEqual([owned.id]);
+  }
+  d.previewTicket = undefined;
+  expect(objectiveOverlay(highlightedTickets(s, d))).toBe("");
+  expect(d.tickets).toEqual(new Set([second.id]));
+});
+
+test("the market locomotive and the locomotive in hand carry all eight train colors", async () => {
+  // The market reset scenario deals a wild to Ada and shows two more face up.
+  const tab = browser();
+  await tab.open({ mode: "playground", scene: "market" });
+  for (const [suit, color] of Object.entries(suits)) {
+    if (suit !== "locomotive") expect(suits.locomotive).toContain(color);
+  }
+  expect(market(tab.view.state, true)).toContain(suits.locomotive);
+  expect(desk(tab.view, blank())).toContain(suits.locomotive);
+});
+
 test("playground rehearses market resets, discard recycling and forced-pass scoring with legal moves", async () => {
   const tab = browser();
   await tab.open({ mode: "playground", scene: "market" });
@@ -83,6 +175,7 @@ test("playground rehearses market resets, discard recycling and forced-pass scor
   await tab.close();
   await tab.open({ mode: "playground", scene: "blocked" });
   for (const id of ["Ada", "Jules"]) {
+    await tab.select(id);
     expect(tab.view.state.playerId).toBe(id);
     expect(tab.view.state.canPass).toBe(true);
     await tab.play({ type: "passTurn" });
@@ -119,8 +212,14 @@ test("the endgame playground reaches an actual score sheet with an optional stat
   const tab = browser();
   await tab.open({ mode: "playground", scene: "endgame" });
   expect(tab.view.state.finalTurnsRemaining).toBe(2);
-  for (let pick = 0; pick < 4; pick++) await tab.play({ type: "drawTrainCard" });
+  for (const playerId of ["Ada", "Jules"]) {
+    await tab.select(playerId);
+    await tab.play({ type: "drawTrainCard" });
+    await tab.play({ type: "drawTrainCard" });
+  }
   expect(tab.view.state.phase).toBe("scoring");
+  expect(tab.view.state.stationOptions).toHaveLength(0);
+  await tab.select("Ada");
   await tab.play({ type: "chooseStationRoutes", choices: tab.view.state.stationOptions.slice(0, 1) });
   expect(tab.view.state.scores?.[0].stationChoices).toHaveLength(1);
   expect(tab.view.state.result).toBeDefined();
@@ -133,6 +232,8 @@ test("host and guest browsers join the same table, see private hands, and share 
     await host.open({ mode: "host", players: ["Ada", "Jules"], relayUrl: relay.url });
     const invite: SeatInvite = host.view.invites![0][1];
     await guest.open({ mode: "guest", invite });
+    expect((await guest.request("seat", { playerId: "Ada" })).status).toBe(403);
+    expect((await host.request("seat", { playerId: "Jules" })).status).toBe(403);
     expect(guest.view.invites).toBeUndefined();
     expect(guest.view.state.playerId).toBe("Jules");
     expect(guest.view.state.hand.trainCards.some(c => host.view.state.hand.trainCards.some(h => h.id === c.id))).toBe(false);

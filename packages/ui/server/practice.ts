@@ -1,12 +1,7 @@
-import { Table, type GameAction, type PlayerState } from "@railway-winds/connection";
+import { Table, type GameAction } from "@railway-winds/connection";
 import { GameMap, createEuropeTrainCards, type GameOptions } from "@railway-winds/game-engine";
 import { europeMap, europeObjectives } from "@railway-winds/game-engine/maps";
 import type { Scene } from "../src/scenes";
-
-/** The next seat to operate when one person is practicing both sides. */
-export function actingSeat(state: PlayerState) {
-  return state.openingPlayerId ?? state.currentPlayerId ?? state.pendingStationPlayers[0] ?? state.playerId;
-}
 
 /** Keep physical card IDs unique while arranging the start of the supply. */
 function deck(order: string[]) {
@@ -22,6 +17,7 @@ function deck(order: string[]) {
 /** Stage repeatable decisions by dealing real cards and submitting legal opening moves. */
 export function practice(scene: Scene) {
   const players = ["Ada", "Jules"];
+  if (scene === "free") return new Table(players);
   const first = scene === "tunnel" ? ["green", "green", "green", "locomotive"] :
     scene === "failedTunnel" ? ["green", "green", "pink", "orange"] : ["pink", "green", "locomotive", "locomotive"];
   const second = scene === "parallel" ? ["locomotive", "locomotive", "orange", "blue"] : ["pink", "orange", "black", "blue"];

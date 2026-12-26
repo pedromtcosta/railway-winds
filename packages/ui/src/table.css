@@ -24,7 +24,7 @@ h1 { font-size:44px; }
 .market-row { margin-top:9px; }
 .market-faces {flex:1;min-width:0;}
 .market-card,.deck-back,.card-flight { border-radius:6px; min-width:0; position:relative; overflow:hidden; box-shadow:0 2px 0 #4147352c; }
-.market-card { flex:1; height:84px; padding:6px 8px; background:var(--card); color:#33443c; border:1px solid color-mix(in srgb,var(--card),#354437 32%); text-align:left; }
+.market-card { flex:1; height:84px; padding:6px 8px; background:var(--card); color:#263b32; border:1px solid #53645370; text-align:left; }
 .market-card::before,.card-flight::before { pointer-events:none; content:"";position:absolute;inset:4px;border:1px solid #46514448;border-radius:3px; }
 .market-card span { position:relative; margin-left:3px;font:600 clamp(10px,.9vw,14px) Georgia,serif; }
 .market-card svg { display:block; margin:auto; width:86%;height:46px; }
@@ -55,6 +55,10 @@ h1 { font-size:44px; }
 .primary:disabled,.action:disabled {opacity:.48;cursor:default;}
 .scenario {display:flex;align-items:end;gap:9px;background:#e8eddf;border-bottom:1px solid #c7cebf;padding:11px 15px;}
 .scenario label {flex:1;min-width:0;}
+.seat-picker {display:flex;align-items:center;gap:5px;padding:7px 15px;background:#f4f6ef;}
+.seat-picker span {margin-right:5px;color:var(--muted);font-size:12px;}
+.seat-picker button {border:1px solid #c7cebf;border-radius:5px;padding:4px 10px;background:var(--paper);color:var(--pine);font-family:inherit;font-size:12px;font-weight:600;}
+.seat-picker button[aria-pressed=true] {background:var(--pine);color:var(--paper);border-color:var(--pine);}
 .field,.scenario label {display:grid;gap:4px;font-weight:600;}
 select,input,textarea {font:inherit;color:#344638;}
 .field select,.scenario select,.field input,.field textarea,#setup textarea {max-width:100%; width:100%;border:1px solid #c1c8b7;background:#fdfcf6;border-radius:5px;padding:7px 6px;font-size:13px;}
@@ -78,13 +82,15 @@ select,input,textarea {font:inherit;color:#344638;}
 .suits>span,.suits>button {display:flex;align-items:center;gap:6px;min-width:0;padding:5px 7px;border-radius:5px;background:#f3f3ea;border:1px solid #dddccd;font-size:12px;}
 .suits b {margin-left:auto;}
 .swatch {width:13px;height:17px;border-radius:3px;background:var(--swatch);border:1px solid #5260475c;}
-.suits button[aria-pressed=true],.ticket:has(input:checked) {border-color:#557764;background:#e6eddf;}
+.suits button[aria-pressed=true] {border-color:#557764;background:#e6eddf;}
 .turn-order {border-top:1px solid var(--rule);display:flex;flex-wrap:wrap;gap:9px;padding:8px 15px;background:#f1f3e9;font-size:11px;color:#677467;}
 .turn-order span {display:flex;align-items:center;gap:5px;}
 .turn-order span.active {color:var(--pine);font-weight:700;}
 .ticket-list {display:grid;gap:5px;}
 .ticket {display:flex;align-items:center;gap:5px;border:1px solid #d5cebb;border-radius:4px;background:#f6f1e1;padding:8px;font:13px Georgia,serif;}
-.ticket input {accent-color:#486d57;}
+.ticket {cursor:pointer;}
+.ticket:has(input:checked) {border-color:var(--ticket-ink);background:color-mix(in srgb,var(--ticket-ink) 9%,var(--paper));}
+.ticket input {accent-color:var(--ticket-ink);}
 .ticket strong {margin-left:auto;white-space:nowrap;}
 .ticket small,.ticket i {color:#79785e;font-size:10px;}
 .action-row {display:flex;flex-wrap:wrap;gap:7px;margin-top:10px;}

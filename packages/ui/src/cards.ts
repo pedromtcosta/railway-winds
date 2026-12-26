@@ -3,9 +3,16 @@ import type { PlayerState } from "@railway-winds/connection";
 
 export type Suit = TrainCardColor | "locomotive";
 /** Display colors pair with written suit names on every interactive card. */
-export const suits: Record<Suit, string> = {
+const trainColors: Record<TrainCardColor, string> = {
   black: "#959991", blue: "#a4cadb", green: "#b5ccaa", orange: "#e9b88e", pink: "#dfb9cc",
-  red: "#dfaaa1", white: "#f3efdd", yellow: "#ebd398", locomotive: "#c6bdd9",
+  red: "#dfaaa1", white: "#f3efdd", yellow: "#ebd398",
+};
+const bands = Object.values(trainColors);
+/** A locomotive carries one equal-width stripe in every playable train color. */
+export const suits: Record<Suit, string> = {
+  ...trainColors,
+  locomotive: `linear-gradient(115deg, ${bands.map((color, i) =>
+    `${color} ${100 * i / bands.length}% ${100 * (i + 1) / bands.length}%`).join(", ")})`,
 };
 export const liveries = ["#477d70", "#ae614f", "#6975a1", "#ad8444", "#825e87"];
 export const suitOf = (card: TrainCard): Suit => card.type === "locomotive" ? "locomotive" : card.color;

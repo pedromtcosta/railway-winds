@@ -1,11 +1,12 @@
-import { hostGame, joinGame, Table, type GameAction, type PeerOptions, type PlayerState, type Receipt } from "@railway-winds/connection";
-import { actingSeat, practice } from "./practice";
+import { hostGame, joinGame, Table, type GameAction, type PeerOptions, type Receipt } from "@railway-winds/connection";
+import { practice } from "./practice";
 import { scenes, type Scene } from "../src/scenes";
 import type { TableView } from "../src/session-types";
 
 /** One private browser session backed by a local engine or a network seat. */
 interface Session {
   view(): TableView;
+  selectSeat?(playerId: unknown): void;
   play(action: GameAction, id: string): Receipt | Promise<Receipt>;
   close(): void | Promise<void>;
 }
@@ -20,6 +21,7 @@ function relay(value: unknown) {
 export function tableApi() {
   interface Command {
     revision: number;
+    playerId: string;
     action: string;
     receipt: Promise<Receipt>;
   }
@@ -32,17 +34,18 @@ export function tableApi() {
       const name = mode === "solo" ? "You" : "Ada";
       const table = mode === "solo" ? new Table([name]) : practice(scene as Scene);
       const board = table.board;
-      function state(): PlayerState {
-        const first = table.state(name);
-        const actor = actingSeat(first);
-        return first.playerId === actor ? first : table.state(actor);
-      }
+      const first = table.state(name);
+      let playerId = first.openingPlayerId ?? first.currentPlayerId ?? name;
       return {
         view: () => ({
-          mode, scene: mode === "playground" ? scene as Scene : undefined, state: state(),
+          mode, scene: mode === "playground" ? scene as Scene : undefined, state: table.state(playerId),
           rules: { stationRules: board.stationRules, endgame: board.endgame }, connected: true
         }),
-        play: (action, id) => table.submit(state().playerId, { action, id, revision: table.revision }), close() { },
+        selectSeat: mode === "playground" ? id => {
+          if (typeof id !== "string" || !first.players.some(p => p.id === id)) throw new Error("Unknown playground seat.");
+          playerId = id;
+        } : undefined,
+        play: (action, id) => table.submit(playerId, { action, id, revision: table.revision }), close() { },
       };
     }
     const peerOptions: Partial<PeerOptions> = {};
@@ -91,19 +94,28 @@ export function tableApi() {
       if (!entry) return json({ error: "This local session has ended." }, 404);
       const session = entry.seat;
       if (request.method === "GET" && url.pathname === "/api/state") return json(session.view());
+      if (posting && url.pathname === "/api/seat") {
+        if (!session.selectSeat) return json({ error: "Seat switching is only available in the playground." }, 403);
+        const { playerId } = await request.json();
+        if (entry.busy) return json({ error: "Wait for the current move to finish." }, 409);
+        session.selectSeat(playerId);
+        return json(session.view());
+      }
       if (posting && url.pathname === "/api/play") {
-        const { revision, action, id } = await request.json();
+        const { revision, action, id, playerId } = await request.json();
         if (typeof id !== "string" || !id || id.length > 128) return json({ error: "Invalid move ID." }, 400);
+        const state = session.view().state;
+        if (session.selectSeat && playerId !== state.playerId) return json({ error: "The selected seat has changed." }, 409);
         const signature = JSON.stringify(action);
         const earlier = entry.commands.get(id);
         if (earlier) {
-          if (earlier.action !== signature || earlier.revision !== revision) return json({ error: "Move ID already used." }, 409);
+          if (earlier.playerId !== state.playerId || earlier.action !== signature || earlier.revision !== revision) return json({ error: "Move ID already used." }, 409);
           return json({ receipt: await earlier.receipt, view: session.view() });
         }
-        if (entry.busy || revision !== session.view().state.revision) return json({ error: "The table changed. Review the current turn." }, 409);
+        if (entry.busy || revision !== state.revision) return json({ error: "The table changed. Review the current turn." }, 409);
         entry.busy = true;
         const receipt = Promise.resolve().then(() => session.play(action, id));
-        entry.commands.set(id, { revision, action: signature, receipt });
+        entry.commands.set(id, { playerId: state.playerId, revision, action: signature, receipt });
         try {
           return json({ receipt: await receipt, view: session.view() });
         } catch (error) {
