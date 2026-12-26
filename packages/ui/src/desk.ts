@@ -1,8 +1,9 @@
 import type { PlayerState } from "@railway-winds/connection";
-import type { ObjectiveCard, Route } from "@railway-winds/game-engine";
+import type { Route } from "@railway-winds/game-engine";
 import { europeMap } from "@railway-winds/game-engine/maps";
 import { available, esc, liveries, routeName, suggest, suitOf, suits, title, trainArt } from "./cards";
 import { handCards } from "./card-display";
+import { freshTicketView, objectiveHand, type TicketView } from "./ticket-hand";
 import { scenes } from "./scenes";
 import type { TableView } from "./session-types";
 
@@ -11,10 +12,10 @@ export interface Draft {
   target: string;
   payment: Set<string>;
   tickets: Set<string>;
-  previewTicket?: string;
+  ticketView: TicketView;
   loans: Map<string, string>;
 }
-export const blank = (): Draft => ({ target: "", payment: new Set(), tickets: new Set(), loans: new Map() });
+export const blank = (): Draft => ({ target: "", payment: new Set(), tickets: new Set(), ticketView: freshTicketView(), loans: new Map() });
 export const routes = europeMap.routes;
 export const cityNames = [...new Set(routes.flatMap(r => r.endpoints.map(c => c.name)))].sort();
 export const freshTurn = (s: PlayerState) => s.playerId === s.currentPlayerId && s.trainCardPicksRemaining === 2 &&
@@ -26,34 +27,12 @@ const button = (action: string, label: string, off = false, primary = false) =>
 const option = (id: string, label: string, current: string) => `<option value="${esc(id)}" ${id === current ? "selected" : ""}>${esc(label)}</option>`;
 export const stationCost = (v: TableView) => v.rules.stationRules?.costs[v.state.stations.filter(s => s.playerId === v.state.playerId).length];
 
-/** The offer order keeps each checkbox and map ink paired as other tickets are toggled. */
-const inks = ["#ce2870", "#007cc9", "#cf5900", "#008571"];
-const ticketInk = (index: number) => inks[index % inks.length];
-const offerFor = (s: PlayerState) => s.phase === "opening" && s.openingPlayerId === s.playerId ? s.hand.objectives : s.hand.offeredObjectives;
-
-/** A pending choice can show several tickets. An owned-ticket preview always shows one. */
-export function highlightedTickets(s: PlayerState, d: Draft) {
-  const offer = offerFor(s);
-  const choosing = !d.previewTicket && offer.length > 0;
-  return (choosing ? offer : s.hand.objectives).flatMap((card, index) =>
-    (choosing ? d.tickets.has(card.id) : d.previewTicket === card.id) ? [{ card, ink: ticketInk(index) }] : []);
-}
-
-/** Pair each map highlight with the ink on its ticket control. */
-function ticket(card: ObjectiveCard, index: number, checked: boolean, owned = false) {
-  const text = `<span class="ticket-stops">${esc(card.endpoints[0].name)} <i>—</i> ${esc(card.endpoints[1].name)}</span>
-    <strong>${card.points}<small> pts</small></strong>`;
-  return `<label class="ticket" style="--ticket-ink:${ticketInk(index)}"><input type="checkbox" ${owned ? "data-preview" : "data-ticket"}="${esc(card.id)}"
-    ${checked ? "checked" : ""}>${text}</label>`;
-}
-/** Keep the private hand and its single-ticket map preview together below the board. */
+/** Show the current ticket choice or collection before falling back to the train hand. */
 export function hand(v: TableView, d: Draft) {
   const s = v.state;
-  const owned = s.hand.opening === "ready" || s.openingPlayerId !== s.playerId ? s.hand.objectives : [];
-  return handCards(s, d.payment, v.connected && (freshTurn(s) || !!s.pendingUnderground)) +
-    (owned.length ? `<section class="owned-tickets"><div class="section-heading"><h3>Your tickets</h3><span>Select to trace on the map</span></div>
-      <div class="ticket-list">${owned.map((c, i) => ticket(c, i, d.previewTicket === c.id, true)).join("")}</div></section>` : "");
+  return objectiveHand(v, d) ?? handCards(s, d.payment, v.connected && (freshTurn(s) || !!s.pendingUnderground));
 }
+
 function paymentSummary(d: Draft, cost: number) {
   return `<p class="hint">Select suits in your hand to change the payment. <b>${d.payment.size} / ${cost} selected</b></p>`;
 }
@@ -74,13 +53,6 @@ function turn(v: TableView, d: Draft) {
   }
   const active = s.openingPlayerId ?? s.currentPlayerId;
   if (active !== s.playerId) return `<h3>Waiting for ${esc(active ?? "the table")}</h3><p>You can inspect your tickets and the board.</p>`;
-  const opening = s.phase === "opening";
-  if (opening || s.hand.offeredObjectives.length) {
-    const offer = offerFor(s), min = opening ? 2 : 1;
-    return `<h3>${opening ? "Opening objectives" : "Choose objectives"}</h3><p>Keep at least ${min}.${opening && s.hand.opening === "dealt" ? " You may exchange selected tickets once before keeping." : ""}</p>
-      <div class="ticket-list">${offer.map((t, i) => ticket(t, i, d.tickets.has(t.id))).join("")}</div><div class="action-row">${button("keep", `Keep ${d.tickets.size} selected`, d.tickets.size < min, true)}
-      ${opening && s.hand.opening === "dealt" ? button("exchange", "Exchange selected", !d.tickets.size || d.tickets.size > s.objectiveDeck.drawCount) : ""}</div>`;
-  }
   const pending = s.pendingUnderground;
   if (pending) return `<h3>Tunnel surcharge</h3><p>${esc(routeName(pending.route))} · Pay ${pending.extraCost} additional ${esc(pending.color)} or eligible wild card(s).</p>
     <div class="revealed">${pending.revealed.map(c => `<span style="--card:${suits[suitOf(c)]}">${title(suitOf(c))}</span>`).join("")}</div>

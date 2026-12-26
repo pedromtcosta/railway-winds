@@ -32,7 +32,7 @@ export function discardContents(s: PlayerState) {
   }).join("")}</ol>`;
 }
 
-/** Show one illustrated card per owned suit, including cards reserved by a pending tunnel. */
+/** Lay out owned train suits and the ticket wallet after the opening selection. */
 export function handCards(s: PlayerState, payment: Set<string>, canSelect: boolean) {
   const pending = s.pendingUnderground, reserved = new Set(pending?.baseCards.map(c => c.id));
   const grouped = (Object.keys(suits) as Suit[]).map(suit => {
@@ -44,6 +44,13 @@ export function handCards(s: PlayerState, payment: Set<string>, canSelect: boole
       aria-pressed="${selected > 0}" aria-label="${title(suit)}, ${cards.length} owned, ${selected} selected">
       ${face(suit, `<b class="owned-count">×${cards.length}</b>`)}<span class="selected-count">${selected} selected</span></button>`;
   }).join("");
-  return `<div class="section-heading"><h2>Your train cards</h2><span>${s.hand.trainCards.length} in hand</span></div>
-    <div class="hand-cards">${grouped || '<span class="empty">Your hand is empty.</span>'}</div>`;
+  const count = s.hand.objectives.length;
+  return `<div class="section-heading"><h2>Your cards</h2><span>${s.hand.trainCards.length} train cards</span></div>
+    <div class="hand-cards">${grouped}<button class="train-face hand-card ticket-wallet" data-do="view-tickets" aria-label="View your tickets (${count})" ${count ? "" : "disabled"}>
+      <span class="face-title">Tickets</span><b class="owned-count">×${count}</b>
+      <svg viewBox="0 0 72 36" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5">
+        <g transform="rotate(-8 36 18)"><rect x="13" y="5" width="42" height="24" rx="3" fill="#e7d8b4"/></g>
+        <path d="M19 10h41v6a4 4 0 0 0 0 8v6H19v-6a4 4 0 0 0 0-8Z" fill="#f7edd2"/>
+        <path d="M49 11v18" stroke-dasharray="2 2"/><circle cx="27" cy="23" r="2"/><circle cx="41" cy="17" r="2"/><path d="m29 22 10-4"/></svg>
+      <span class="selected-count">${count ? "View tickets" : "None kept yet"}</span></button></div>`;
 }

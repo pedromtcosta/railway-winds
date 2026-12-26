@@ -1,7 +1,8 @@
 import type { GameAction, Receipt } from "@railway-winds/connection";
 import type { TrainCard } from "@railway-winds/game-engine";
 import { available, esc, routeName, suggest, suitOf, suits, title, trainArt, type Suit } from "./cards";
-import { blank, desk, freshTurn, hand, highlightedTickets, lobby, routeFor, routes, stationCost, type Draft } from "./desk";
+import { blank, desk, freshTurn, hand, lobby, routeFor, routes, stationCost, type Draft } from "./desk";
+import { highlightedTickets, offerFor } from "./ticket-hand";
 import { market, discardContents } from "./card-display";
 import { paintObjectives } from "./objective-overlay";
 import { flyCard, paintPieces, soundControl } from "./table-motion";
@@ -72,6 +73,7 @@ function selectBuild(task: "route" | "station", target: string) {
   const sameTarget = draft.task === task && draft.target === target;
   draft.task = target ? task : undefined;
   draft.target = target;
+  if (target) draft.ticketView.open = false;
   const stationUnavailable = task === "station" && (stationCost(view) === undefined || s.stations.some(st => st.city.name === target));
   if (!target || stationUnavailable || (route && !available(route, s, routes))) {
     draft.payment.clear();
@@ -86,10 +88,14 @@ function selectBuild(task: "route" | "station", target: string) {
 function update(next: TableView, previous?: TableView, restored?: Draft) {
   const s = next.state;
   const sameSeat = previous?.state.playerId === s.playerId;
-  const preview = restored?.previewTicket ?? (sameSeat ? draft.previewTicket : undefined);
+  const local = restored ?? (sameSeat ? draft : undefined);
   view = next;
   draft = restored ?? blank();
-  draft.previewTicket = s.hand.objectives.some(c => c.id === preview) ? preview : undefined;
+  if (local) {
+    draft.ticketView = local.ticketView;
+    draft.tickets = new Set(offerFor(s).filter(c => local.tickets.has(c.id)).map(c => c.id));
+  }
+  if (sameSeat && !previous.state.hand.offeredObjectives.length && s.hand.offeredObjectives.length) draft.ticketView.open = false;
   if (!restored && s.pendingUnderground) {
     const p = s.pendingUnderground;
     draft.payment = new Set(suggest(remaining(), p.extraCost, p.color));
@@ -99,9 +105,9 @@ function update(next: TableView, previous?: TableView, restored?: Draft) {
   if (previous && !sameSeat) return;
   const previousOffer = previous?.state.hand;
   const oldTickets = new Set([...(previousOffer?.objectives ?? []), ...(previousOffer?.offeredObjectives ?? [])].map(c => c.id));
-  panel.querySelectorAll<HTMLInputElement>("[data-ticket]").forEach((input, i) => {
+  rack.querySelectorAll<HTMLInputElement>("[data-ticket]").forEach((input, i) => {
     if (oldTickets.has(input.dataset.ticket!)) return;
-    const ticket = input.closest<HTMLElement>(".ticket")!;
+    const ticket = input.closest<HTMLElement>(".objective-card")!;
     ticket.style.animationDelay = i * 55 + "ms";
     ticket.classList.add("deal-in");
   });
@@ -119,7 +125,7 @@ async function switchSeat(playerId: string) {
   const saved = practiceDrafts.get(playerId);
   let restored = saved?.draft;
   if (saved && saved.revision !== next.state.revision) {
-    restored = { ...blank(), previewTicket: saved.draft.previewTicket };
+    restored = { ...blank(), ticketView: saved.draft.ticketView, tickets: saved.draft.tickets };
   }
   tell("");
   document.querySelectorAll(".card-flight").forEach(card => card.remove());
@@ -179,7 +185,7 @@ async function play(action: GameAction, source?: HTMLElement) {
     const card = action.type === "purchaseTrainCard" ? before.state.visibleTrainCards.find(c => c.id === action.cardId) :
       next.state.hand.trainCards.find(c => !old.has(c.id));
     const tickets = action.type === "drawObjectives";
-    const target = tickets ? panel.querySelector(".ticket-list") : rack.querySelector(`[data-suit="${card && suitOf(card)}"]`) ?? rack;
+    const target = tickets ? rack.querySelector(".objective-cards") : rack.querySelector(`[data-suit="${card && suitOf(card)}"]`) ?? rack;
     if (target) flyCard(geometry, target, tickets ? "Objectives" : `<b>${cardMessage(card)}</b>${trainArt}`, card ? suits[suitOf(card)] : "#d6dec9", action.type === "drawTrainCard" && !!card);
     tell(tickets ? "Choose which objectives to keep." : before.state.playerId + " drew " + (card ? cardMessage(card).toLowerCase() : "a train card") + ".");
   } else if (action.type === "buildStation") tell("Station built in " + action.cityName + ".");
@@ -257,6 +263,13 @@ async function command(name: string, el: HTMLElement) {
   }
   if (!view) return;
   const s = view.state;
+  if (name === "view-tickets" || name === "back-to-cards") {
+    draft.ticketView.open = name === "view-tickets";
+    render();
+    const next = draft.ticketView.open ? "back-to-cards" : "view-tickets";
+    rack.querySelector<HTMLButtonElement>(`[data-do="${next}"]`)?.focus({ preventScroll: true });
+    return;
+  }
   if (name === "discards") {
     discardList.innerHTML = discardContents(s);
     discardView.showModal();
@@ -331,11 +344,9 @@ document.addEventListener("change", e => {
     panel.querySelector<HTMLSelectElement>("#map-target")?.focus({ preventScroll: true });
   }
   if (el.dataset.preview || el.dataset.ticket) {
-    if (el.dataset.preview) draft.previewTicket = el.checked ? el.dataset.preview : undefined;
-    else {
-      draft.previewTicket = undefined;
-      if (el.checked) draft.tickets.add(el.dataset.ticket!); else draft.tickets.delete(el.dataset.ticket!);
-    }
+    const selected = el.dataset.preview ? draft.ticketView.selected : draft.tickets;
+    const id = el.dataset.preview ?? el.dataset.ticket!;
+    if (el.checked) selected.add(id); else selected.delete(id);
     render();
     const attr = el.dataset.preview ? "data-preview" : "data-ticket";
     document.querySelector<HTMLInputElement>(`[${attr}="${CSS.escape(el.getAttribute(attr)!)}"]`)?.focus();

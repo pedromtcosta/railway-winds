@@ -24,7 +24,7 @@ Keep the local Bun processes running. Refreshing the same browser tab restores i
 
 Open [the playground](http://127.0.0.1:3000/playground). **Free play** starts a shuffled two-player Europe game. Choose opening objectives for Ada, then select Jules in the **Players** list and choose theirs. Your view stays on the selected player until you switch. Between turns you can inspect that player's tickets, hand, and the public board. **Reset** starts a fresh game in the selected scenario.
 
-Check objectives during a deal to see their cities connected in matching colors. Under **Your tickets** below the map, select one objective to trace it. Select it again to return to the current offer or clear the line.
+The hand below the map starts with **Opening objectives**. Check the tickets you want to keep or exchange, then use the buttons below them. Once you confirm which tickets to keep, **Your cards** shows your train cards and a **Tickets** card with the number you kept. Later objective draws also appear below the map. Open **Tickets** and check any number of objectives to trace their cities. Each ticket keeps its own color, and its line stays visible when you return to your train cards.
 
 - **Opening deal** and **Extra objectives** let you exchange, keep and discard tickets.
 - **Locomotive market reset** starts with two visible locomotives. Take a colored card to trigger the redeal. **Discard reshuffle** starts with one blind card above the discards.

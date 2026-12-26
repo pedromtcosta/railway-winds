@@ -3,9 +3,10 @@ import { createEuropeTrainCards } from "@railway-winds/game-engine";
 import type { GameAction, Receipt, SeatInvite } from "@railway-winds/connection";
 import { localRelay } from "../../connection/test/loopback";
 import { tableApi } from "../server/sessions";
-import { blank, desk, hand, highlightedTickets, routes } from "../src/desk";
+import { blank, desk, hand, routes } from "../src/desk";
 import { discardContents, market } from "../src/card-display";
 import { esc, suggest, suitOf, suits } from "../src/cards";
+import { highlightedTickets } from "../src/ticket-hand";
 import { objectiveOverlay } from "../src/objective-overlay";
 import type { TableView } from "../src/session-types";
 
@@ -121,32 +122,94 @@ test("free play deals both openings in order and keeps the viewer in their chose
   await tab.play({ type: "drawTrainCard" });
 });
 
-test("ticket selections match the map ink, and an owned preview is independent of the offer", async () => {
-  const tab = browser();
+test("each player's hand shows only opening objectives until they keep their tickets", async () => {
+  const tab = browser(), d = blank();
+  await tab.open({ mode: "playground", scene: "opening" });
+  const renderHand = () => hand(tab.view, d);
+  const expectOpeningHand = () => {
+    const html = renderHand();
+    expect(html.match(/data-ticket=/g)).toHaveLength(4);
+    expect(html).toContain('<h2 id="offer-title">Opening objectives</h2>');
+    expect(html).not.toContain("Your cards");
+    expect(html).not.toContain("data-suit=");
+    expect(html).not.toContain('data-do="view-tickets"');
+  };
+  expectOpeningHand();
+  expect(desk(tab.view, d)).not.toContain('data-do="keep"');
+  expect(desk(tab.view, d)).not.toContain('data-do="exchange"');
+  expect(desk(tab.view, d)).not.toContain("data-ticket=");
+  expect(renderHand()).toContain('data-do="keep" disabled');
+  // Jules can inspect the deal while waiting. Only Ada can submit an exchange.
+  await tab.select("Jules");
+  expectOpeningHand();
+  d.tickets = new Set(tab.view.state.hand.objectives.map(c => c.id));
+  expect(renderHand()).toContain('data-do="exchange" disabled');
+  expect(renderHand()).toContain('data-do="keep" disabled');
+  await tab.select("Ada");
+  const exchange = tab.view.state.hand.objectives[0].id;
+  d.tickets = new Set([exchange]);
+  expect(renderHand()).toContain('data-do="exchange" >');
+  await tab.play({ type: "replaceObjectives", ids: [exchange] });
+  expectOpeningHand();
+  expect(renderHand()).not.toContain('data-do="exchange"');
+  expect(renderHand()).not.toContain(esc(exchange));
+  const ids = tab.view.state.hand.objectives.slice(0, 2).map(c => c.id);
+  await tab.play({ type: "keepObjectives", ids });
+  // Ada sees her normal hand as soon as she keeps tickets, even while Jules is choosing.
+  expect(renderHand()).toContain("<h2>Your cards</h2>");
+  expect(renderHand()).toContain("data-suit=");
+  expect(renderHand()).toContain("View your tickets (2)");
+  expect(renderHand()).not.toContain("Opening objectives");
+  expect(renderHand()).not.toContain("data-ticket=");
+  d.ticketView.open = true;
+  expect(renderHand().match(/data-preview=/g)).toHaveLength(2);
+  expect(renderHand()).not.toContain("data-suit=");
+  expect(renderHand()).toContain("Back to cards");
+});
+
+test("existing and newly drawn tickets use separate selections and distinct, stable map inks", async () => {
+  const tab = browser(), d = blank();
   await tab.open({ mode: "playground", scene: "objectives" });
-  const s = tab.view.state, d = blank();
-  const [first, second] = s.hand.offeredObjectives;
-  d.tickets = new Set([first.id, second.id]);
+  const s = tab.view.state;
+  // Pin both owned tickets and all three offers. Opening and closing the collection changes only the hand display.
+  d.ticketView.selected = new Set(s.hand.objectives.map(c => c.id));
+  d.tickets = new Set(s.hand.offeredObjectives.map(c => c.id));
   const marks = highlightedTickets(s, d);
-  expect(marks).toHaveLength(2);
-  expect(marks[0].ink).not.toBe(marks[1].ink);
-  for (const { card, ink } of marks) {
-    expect(desk(tab.view, d)).toContain(`--ticket-ink:${ink}"><input type="checkbox" data-ticket="${esc(card.id)}"`);
-    expect(objectiveOverlay(marks)).toContain(`stroke="${ink}"`);
+  expect(marks).toHaveLength(5);
+  expect(new Set(marks.map(m => m.ink)).size).toBe(5);
+  for (const mode of [true, false]) {
+    d.ticketView.open = mode;
+    const content = hand(tab.view, d);
+    expect(content).toContain(mode ? "Back to offer" : "Keep 3 selected");
+    for (const { card, ink } of marks.filter(m => (mode ? d.ticketView.selected : d.tickets).has(m.card.id))) {
+      expect(content).toContain(`--ticket-ink:${ink}`);
+      expect(content).toContain(esc(card.id));
+      expect(objectiveOverlay(marks)).toContain(`stroke="${ink}"`);
+    }
   }
-  // Deselecting the first offer keeps the other one's ink. A shared city gets two visible rings.
-  d.tickets.delete(first.id);
-  expect(highlightedTickets(s, d)).toEqual([marks[1]]);
-  const shared = objectiveOverlay([marks[0], { ...marks[1], card: first }]);
+  const shared = objectiveOverlay([marks[0], { ...marks[1], card: marks[0].card }]);
   expect(shared).toContain('r="13.5"');
-  // Switching the private map preview never changes which tickets will be kept.
-  for (const owned of s.hand.objectives) {
-    d.previewTicket = owned.id;
-    expect(highlightedTickets(s, d).map(h => h.card.id)).toEqual([owned.id]);
+  await tab.play({ type: "keepObjectives", ids: [...d.tickets] });
+  expect(hand(tab.view, d)).toContain("View your tickets (5)");
+  d.ticketView.selected = new Set(tab.view.state.hand.objectives.map(c => c.id));
+  expect(highlightedTickets(tab.view.state, d)).toEqual(marks);
+  d.ticketView.selected.delete(marks[1].card.id);
+  expect(highlightedTickets(tab.view.state, d)).toEqual(marks.filter(m => m !== marks[1]));
+});
+
+test("a seat can trace the entire Europe ticket deck without reusing an ink", async () => {
+  const tab = browser(), d = blank();
+  await tab.open({ mode: "solo" });
+  // Keep every ticket the engine deals, including the last short offer.
+  await tab.play({ type: "keepObjectives", ids: tab.view.state.hand.objectives.map(c => c.id) });
+  while (tab.view.state.objectiveDeck.drawCount) {
+    await tab.play({ type: "drawObjectives" });
+    await tab.play({ type: "keepObjectives", ids: tab.view.state.hand.offeredObjectives.map(c => c.id) });
   }
-  d.previewTicket = undefined;
-  expect(highlightedTickets(s, d)).toEqual([marks[1]]);
-  expect(d.tickets).toEqual(new Set([second.id]));
+  d.ticketView.selected = new Set(tab.view.state.hand.objectives.map(c => c.id));
+  const marks = highlightedTickets(tab.view.state, d);
+  expect(marks).toHaveLength(d.ticketView.selected.size);
+  expect(new Set(marks.map(m => m.ink)).size).toBe(marks.length);
 });
 
 test("each hand suit uses the same illustrated color as its market card, including striped locomotives", async () => {
@@ -164,7 +227,8 @@ test("each hand suit uses the same illustrated color as its market card, includi
     expect(held).toContain(`class="train-face hand-card" data-suit="${suit}" style="--card:${color}"`);
     expect(row).toContain(`class="train-face market-face" data-buy="${sample.id}" style="--card:${color}"`);
   }
-  expect(held.match(/class="train-face hand-card"/g)).toHaveLength(9);
+  expect(held.match(/class="train-face hand-card" data-suit=/g)).toHaveLength(9);
+  expect(held).toContain('class="train-face hand-card ticket-wallet"');
 });
 
 test("the persistent build controls follow the selected track, payment, and acting seat", async () => {
