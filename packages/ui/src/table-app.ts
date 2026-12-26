@@ -8,10 +8,10 @@ import { highlightedTickets, offerFor } from "./ticket-hand";
 import { market, discardContents } from "./card-display";
 import { hostPlayerCounts, publicRelays } from "./hosting";
 import { paintObjectives } from "./objective-overlay";
-import { announceArrivals, clearArrivals, labelArrivals } from "./room-notices";
-import { flyCard, paintPieces, signalTurn, soundControl } from "./table-motion";
+import { announceActivity, clearActivity, labelActivity } from "./room-notices";
+import { flyCard, paintPieces, signalTable, soundControl } from "./table-motion";
 import { clearOverlays, extraPayment, inspectTunnel, refreshOverlayNames, showStandings, tunnelError, updateOverlays } from "./table-overlays";
-import { turnCue } from "./turn-events";
+import { newRouteClaims, turnCue } from "./turn-events";
 import { paintStationLoans, pickStationTrack } from "./station-loans";
 import type { TableView } from "./session-types";
 import type { Scene } from "./scenes";
@@ -64,7 +64,7 @@ export function refreshTableLanguage() {
   paintPieces(view);
   render();
   notice.textContent = noticeText();
-  labelArrivals();
+  labelActivity(view);
 }
 
 /** Paint the current private draft without submitting a move. */
@@ -107,7 +107,8 @@ function selectBuild(task: "route" | "station", target: string) {
 function update(next: TableView, previous?: TableView, restored?: Draft) {
   const s = next.state;
   const sameSeat = previous?.state.playerId === s.playerId;
-  announceArrivals(next, previous);
+  const builds = newRouteClaims(s, previous?.state);
+  announceActivity(next, previous, builds);
   const local = restored ?? (sameSeat ? draft : undefined);
   view = next;
   if (sameSeat && !restored && previous.state.revision === s.revision && previous.connected === next.connected) {
@@ -128,10 +129,10 @@ function update(next: TableView, previous?: TableView, restored?: Draft) {
     }
   }
   if (sameSeat && !previous.state.hand.offeredObjectives.length && s.hand.offeredObjectives.length) draft.ticketView.open = false;
-  paintPieces(next, previous?.state);
+  paintPieces(next, previous?.state, builds);
   render();
   updateOverlays(next, previous);
-  signalTurn(turnCue(next), !previous);
+  signalTable(turnCue(next), builds.length, !previous);
   if (previous && !sameSeat) return;
   const previousOffer = previous?.state.hand;
   const oldTickets = new Set([...(previousOffer?.objectives ?? []), ...(previousOffer?.offeredObjectives ?? [])].map(c => c.id));
@@ -166,8 +167,8 @@ async function switchSeat(playerId: string) {
 /** Remove this tab’s local reference after leaving or losing its session. */
 function forget() {
   clearOverlays();
-  clearArrivals();
-  signalTurn(undefined, true);
+  clearActivity();
+  signalTable(undefined, 0, true);
   key = "";
   view = undefined;
   draft = blank();
@@ -212,6 +213,7 @@ async function play(action: GameAction, source?: HTMLElement) {
   update(next, before);
   const outcome = receipt.route;
   if (outcome) {
+    if (outcome.status === "built" && !outcome.revealed.length) return;
     const status = { built: "Connection built", unaffordable: "Cannot pay surcharge · turn ended", declined: "Claim declined", "payment-required": "Extra payment required" } as const;
     tell(() => {
       const cards = outcome.revealed.map(c => title(suitOf(c))).join(", ");

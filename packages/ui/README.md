@@ -26,7 +26,7 @@ Use **−** and **+** on a selected train card to adjust its quantity. Construct
 
 A tunnel claim reveals the available train cards one at a time. Each matching card adds one to the cost. The claimant can select extra cards and pay, or decline and end the turn. **Review tunnel payment** reopens a pending decision.
 
-A short train whistle signals your turn. **Sound on/off** controls it along with the construction sound. A three-second notice announces the final round.
+The **In play** banner shows the active player’s name, color, and remaining trains on every screen. When anyone builds a connection, the map highlights the claimed track and both cities. A notice names the builder and the route. Everyone with sound enabled hears construction, followed by a separate whistle for the player whose turn begins. **Sound on/off** controls both cues. A three-second notice announces the final round.
 
 At the end of the game, click a highlighted opponent’s connection beside your station to borrow it. If you have stations at both ends, click the station you want to use. You can change or skip a loan before choosing **Confirm station choices**.
 

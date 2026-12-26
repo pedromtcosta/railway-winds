@@ -223,6 +223,7 @@ export const ptBR = {
   "Enter a WebSocket relay URL.": "Informe um endereço de relay que comece com ws:// ou wss://.",
   "Paste your invitation.": "Cole seu convite.",
   "Revealed {cards}": "Cartas reveladas: {cards}",
+  "{player} built {from} – {to}.": "{player} construiu a rota entre {from} e {to}.",
   "Connection built": "Rota construída",
   "Cannot pay surcharge · turn ended": "Cartas insuficientes para o custo adicional · turno encerrado",
   "Claim declined": "Construção cancelada",

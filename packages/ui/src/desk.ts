@@ -117,22 +117,34 @@ function seatInvitations(v: TableView) {
   return buttons.length ? `<h3>${t("Seat invitations")}</h3>${buttons.join(" ")}` : "";
 }
 
-/** Render the sidebar from the signed-in seat, using public counts for the other players. */
-export function desk(v: TableView, d: Draft) {
-  const s = v.state, me = s.players.find(p => p.id === s.playerId)!;
-  const decision = turn(v, d);
-  const practice = v.mode === "playground";
-  const stationsLeft = (v.rules.stationRules?.costs.length ?? 0) - s.stations.filter(st => st.playerId === s.playerId).length;
-  const routePoints = s.claimedRoutes.filter(c => c.playerId === s.playerId).reduce((points, c) => {
+/** The banner and its supply counts follow the public turn, including the opening deal. */
+function turnBanner(v: TableView) {
+  const s = v.state;
+  const phase = t(phaseNames[s.phase]);
+  const activeId = s.openingPlayerId ?? s.currentPlayerId;
+  const index = s.players.findIndex(p => p.id === activeId);
+  const active = s.players[index];
+  if (!active) return `<div class="seat-banner"><h2>${phase}</h2></div>`;
+
+  const stationsLeft = (v.rules.stationRules?.costs.length ?? 0) - s.stations.filter(st => st.playerId === active.id).length;
+  const routePoints = s.claimedRoutes.filter(c => c.playerId === active.id).reduce((points, c) => {
     const track = routeFor(c.routeId);
     return points + (track ? v.rules.endgame.routePoints[track.length] ?? 0 : 0);
   }, 0);
+  return `<div class="seat-banner" style="--livery:${liveries[index]}"><div><span>${phase}${s.finalTurnsRemaining ? " · " + count(s.finalTurnsRemaining, "1 turn left", "{n} turns left") : ""}</span>
+    <h2><i></i>${esc(playerName(active.id, v))}</h2></div><div class="pieces"><b>${esc(active.trains)}</b><span>${t("trains left")}</span></div></div>
+    <div class="seat-stats"><span>${count(routePoints, "1 track point", "{n} track points")}</span><span>${count(stationsLeft, "1 station left", "{n} stations left")}</span></div>`;
+}
+
+/** Render the sidebar from the signed-in seat, using public counts for the other players. */
+export function desk(v: TableView, d: Draft) {
+  const s = v.state;
+  const decision = turn(v, d);
+  const practice = v.mode === "playground";
   return `${practice ? `<div class="scenario"><label>${t("Practice scenario")}<select id="scene">${Object.entries(scenes).map(([k, name]) => option(k, t(name), v.scene!)).join("")}</select></label>${button("restart", t("Reset"))}
     <label class="practice-supply"><input type="checkbox" id="unlimited-cards" ${v.unlimitedCards ? "checked" : ""}
       ${s.tunnelReveal?.status === "payment-required" ? "disabled" : ""}>${t("Unlimited cards of all colors")}</label></div>` : ""}
-    <div class="seat-banner"><div><span>${t(phaseNames[s.phase])} ${s.finalTurnsRemaining ? " · " + count(s.finalTurnsRemaining, "1 turn left", "{n} turns left") : ""}</span>
-    <h2><i style="background:${liveries[s.players.findIndex(p => p.id === s.playerId)]}"></i>${esc(playerName(s.playerId, v))}</h2></div><div class="pieces"><b>${esc(me.trains)}</b><span>${t("trains left")}</span></div></div>
-    <div class="seat-stats"><span>${count(routePoints, "1 track point", "{n} track points")}</span><span>${count(stationsLeft, "1 station left", "{n} stations left")}</span></div>
+    ${turnBanner(v)}
     ${roster(v)}${construction(v, d)}${decision ? `<section class="desk-body">${decision}</section>` : ""}
     <footer class="table-tools">${seatInvitations(v)}
     ${button("leave", v.mode === "host" ? t("End hosted game") : t("Leave table"))}</footer>`;

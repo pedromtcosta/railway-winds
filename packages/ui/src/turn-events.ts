@@ -10,6 +10,13 @@ export function turnCue(view: TableView) {
   return JSON.stringify([s.playerId, s.phase === "opening" ? "opening" : s.turnNumber ?? "turn"]);
 }
 
+/** Claims are public and cumulative, even when a poll spans several moves. */
+export function newRouteClaims(next: PlayerState, previous?: PlayerState) {
+  if (!previous || next.revision <= previous.revision) return [];
+  const known = new Set(previous.claimedRoutes.map(claim => claim.routeId));
+  return next.claimedRoutes.filter(claim => !known.has(claim.routeId));
+}
+
 /** Older hosts expose a pending reveal only to its claimant. */
 export function revealFor(s: PlayerState) {
   if (s.tunnelReveal) return s.tunnelReveal;

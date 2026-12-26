@@ -72,11 +72,11 @@ h1 { font-size:44px; }
 .field,.scenario label {display:grid;gap:4px;font-weight:600;}
 select,input,textarea {font:inherit;color:#344638;}
 .field select,.scenario select,.field input,.field textarea,#setup textarea {max-width:100%; width:100%;border:1px solid #c1c8b7;background:#fdfcf6;border-radius:5px;padding:7px 6px;font-size:13px;}
-.seat-banner {display:flex;justify-content:space-between;align-items:center;padding:14px 17px;background:var(--pine);color:#fcf9e8;}
-.seat-banner span {font-size:11px;color:#e0e7d5;}
+.seat-banner {display:flex;justify-content:space-between;align-items:center;padding:14px 17px;background:color-mix(in srgb,var(--livery,var(--pine)) 70%,#17221e);color:#fcf9e8;}
+.seat-banner span {font-size:11px;color:#fcf9e8;}
 .seat-banner h2 {display:flex;gap:9px;align-items:center;font-size:29px;}
 .seat-banner i,.roster i {width:10px;height:10px;border-radius:50%;display:inline-block;border:1px solid #fff8;}
-.seat-banner i {box-shadow:0 0 0 2px #e5ecdb57;}
+.seat-banner i {background:var(--livery);box-shadow:0 0 0 2px #e5ecdb57;}
 .pieces {display:grid;text-align:right;}
 .pieces b {font:27px/1 Georgia,serif;}
 .players,.construction,.desk-body,.table-tools { padding:12px 14px; border-top:1px solid var(--rule); }
@@ -140,6 +140,7 @@ select,input,textarea {font:inherit;color:#344638;}
 #notice.error {background:#f6e0d7;}
 #room-notices { position:fixed; inset:62px 20px auto auto; margin:0; padding:0; border:0; background:transparent; pointer-events:none; }
 #room-notices div { max-width:320px; overflow-wrap:anywhere; margin:0 0 4px; padding:9px 14px; border:1px solid var(--pine); border-radius:7px; color:var(--pine); background:var(--paper); box-shadow:0 3px 12px #26342922; }
+#room-notices [data-from] {border-inline-start:6px solid var(--livery);}
 .seat-banner h2,.table-tools button { overflow-wrap:anywhere; }
 .loading {padding:22px;}
 #board.playable [data-route],#board.playable [data-track-line],#board.playable [data-city] {cursor:pointer;}
@@ -173,7 +174,18 @@ figcaption{padding:5px 9px;}
 @media(prefers-reduced-motion:reduce){.deal-in,.arrive{animation:none}
 .market-stack button,.hand-card,#notice{transition:none}}
 
-.construction-trace { fill:none; stroke-width:3.2; stroke-linecap:round; stroke-dasharray:1; pointer-events:none; }
+.construction-highlight {fill:none;pointer-events:none;stroke-linecap:round;stroke-linejoin:round;}
+.construction-highlight .outline {stroke:#fff7dc;stroke-width:18;}
+.construction-highlight .ink {stroke:currentColor;stroke-width:12;}
+.construction-highlight circle {stroke:currentColor;stroke-width:3.5;}
+@media (prefers-reduced-motion:no-preference) {
+  .construction-highlight {animation:build-fade 4.2s ease-out forwards;}
+  .construction-highlight path {stroke-dasharray:1;animation:build-trace .55s ease-out;}
+  .construction-highlight circle {transform-box:fill-box;transform-origin:center;animation:build-ring 1.7s ease-out 2;}
+}
+@keyframes build-trace {from {stroke-dashoffset:1} to {stroke-dashoffset:0}}
+@keyframes build-ring {from {transform:scale(.75);opacity:1} to {transform:scale(2);opacity:.15}}
+@keyframes build-fade {0%,78% {opacity:1} 100% {opacity:0}}
 .card-flight { perspective:400px; }
 .flight-front,.flight-back { position:absolute; inset:0; display:grid; place-content:center; justify-items:center; backface-visibility:hidden; border:3px double #7b8773; border-radius:5px; }
 .flight-back { color:#fffbea; background:repeating-linear-gradient(45deg,#ffffff10 0 1px,transparent 1px 5px),#496759; }
