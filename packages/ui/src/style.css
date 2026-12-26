@@ -66,7 +66,7 @@ figcaption { border-top: 1px solid #bfc5b6; justify-content: space-between; padd
 .legend strong { color: #354238; font: 600 15px Georgia, serif; }
 .legend ul { padding: 0 0 0 20px; margin: 0; gap: 21px; list-style: none; border-left: 1px solid var(--edge); }
 .legend li { gap: 7px; font-size: 12px; }
-.legend li svg { width: 28px; height: 14px; }
+.legend li svg { width: 32px; height: 19px; }
 .attribution { color: #737b6e; font: italic 12px Georgia, serif; text-decoration-color: #bbbbab; text-underline-offset: 3px; }
 /* Keep the entire board and its key in view on wide, shallow desktop windows. */
 @media (min-width: 900px) {

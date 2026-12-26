@@ -1,11 +1,17 @@
-import type { Route } from "@railway-winds/game-engine";
+import type { Route, RouteType } from "@railway-winds/game-engine";
 import { cities, type Point } from "./europe";
 
-/** Dimensions in board units. Every route, including tunnels and ferries, uses the same slot. */
-export const slot = { length: 22, width: 10 };
+/** Dimensions of the common train space and its regular outline. */
+export const slot = { length: 22, width: 10, stroke: 1.1 };
+/** Stroke centered on the underground slot perimeter. Its outer half forms the masonry border. */
+export const tunnelBorderStroke = 5.6;
+/** Full painted envelope in local slot coordinates, including the outer stroke. */
+export function slotFootprint(type: RouteType) {
+  const stroke = type === "underground" ? tunnelBorderStroke : slot.stroke;
+  return { length: slot.length + stroke, width: slot.width + stroke };
+}
 const stationMargin = 12;
 const minimumGap = 3.5;
-const lanePitch = 15;
 const steps = 128;
 const stations = new Map(cities.map(city => [city.name, city]));
 
@@ -13,7 +19,8 @@ const stations = new Map(cities.map(city => [city.name, city]));
 const bends: Record<string, number> = {
   "Berlin/Danzig": -15, "Edinburgh/London": -16, "Amsterdam/London": 26, "Palermo/Smyrna": 76, "Brindisi/Palermo": -10,
   "Marseille/Rome": 28, "Copenhagen/Essen": -40, "Petrograd/Stockholm": -22,
-  "Brest/Pamplona": -30, "Erzurum/Sevastopol": 24, "Palermo/Rome": 14, "Petrograd/Riga": -15,
+  "Brest/Pamplona": -30, "Erzurum/Sevastopol": 24, "Palermo/Rome": 14, "Petrograd/Riga": -23,
+  "Paris/Zurich": -10, "Budapest/Kiev": -9, "Bucharest/Budapest": -18, "Barcelona/Pamplona": 22,
 };
 
 /** A train slot's center and tangent direction in degrees. */
@@ -80,19 +87,23 @@ export function layTracks(routes: readonly Route[]) {
     let control = offset(middle, bend);
     let curve = measure(first, control, last);
     // Tight geographic pairs need a longer arc to fit their printed number of spaces.
-    const longest = Math.max(...group.map(route => route.length));
-    const needed = 2 * margin + longest * slot.length + (longest + 1) * minimumGap;
+    // Gaps already allow for the shared fine outline. Only a wider rim needs extra run along the track.
+    const lanes = group.map(route => ({ route, length: slotFootprint(route.type).length - slot.stroke }));
+    const needed = 2 * margin + Math.max(...lanes.map(({ route, length }) =>
+      route.length * length + (route.length + 1) * minimumGap));
     while (curve.length < needed) {
       bend += Math.sign(bend || 1) * 4;
       control = offset(middle, bend);
       curve = measure(first, control, last);
     }
-    return group.map((route, index) => {
+    // Keep a clear gap between the outer edges of parallel lanes.
+    const lanePitch = Math.max(...group.map(route => slotFootprint(route.type).width)) + 4;
+    return lanes.map(({ route, length }, index) => {
       const lane = (index - (group.length - 1) / 2) * lanePitch;
       const start = offset(first, lane), mid = offset(control, lane), end = offset(last, lane);
-      const gap = (curve.length - 2 * margin - route.length * slot.length) / (route.length + 1);
+      const gap = (curve.length - 2 * margin - route.length * length) / (route.length + 1);
       const spaces = Array.from({ length: route.length }, (_, i) => {
-        const space = curve.spaceAt(margin + gap + slot.length / 2 + i * (slot.length + gap));
+        const space = curve.spaceAt(margin + gap + length / 2 + i * (length + gap));
         return { ...space, ...offset(space, lane) };
       });
       return { route, from: a, start, control: mid, end, to: b, spaces };

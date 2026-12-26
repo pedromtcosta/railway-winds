@@ -6,10 +6,10 @@ const svg = document.querySelector<SVGSVGElement>("#board")!;
 drawBoard(svg);
 document.querySelector("#city-count")!.textContent = String(cities.length);
 document.querySelector("#route-count")!.textContent = String(europeMap.routes.length);
-const key = [["Regular", "regular", "pink"], ["Grey", "grey", "grey"], ["Ferry", "ferry", "grey"],
+const key = [["Regular", "regular", "pink"], ["Grey", "grey", "grey"], ["Ferry · 1 ship per required locomotive", "ferry", "grey"],
   ["Underground", "underground", "green"]] as const;
 document.querySelector("#route-key")!.innerHTML = key.map(([label, type, color]) =>
-  `<li><svg viewBox="-17 -8 34 16" aria-hidden="true"><path class="track-line ${type}" d="M-17 0h34"/>
+  `<li><svg viewBox="-17 -10 34 20" aria-hidden="true"><path class="track-line ${type}" d="M-17 0h34"/>
   ${spaceSymbol(type, color)}</svg>${label}</li>`).join("");
 
 const out = document.querySelector<HTMLButtonElement>("#zoom-out")!;

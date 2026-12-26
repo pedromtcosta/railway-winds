@@ -1,5 +1,5 @@
 import { extent, type Point } from "./europe";
-import { pointOnCurve, slot, type Track } from "./tracks";
+import { pointOnCurve, slotFootprint, type Track } from "./tracks";
 
 /** An axis-aligned rectangle in board units, including the clearance around its ink. */
 interface Box extends Point { width: number; height: number }
@@ -34,12 +34,13 @@ function lineBoxes(a: Point, b: Point, padding: number) {
 /** Reserve the envelope of each slot, station and short piece of rail before placing any text. */
 function obstacles(tracks: Track[], stations: Point[]) {
   const boxes: Box[] = stations.map(p => ({ x: p.x - 6.5, y: p.y - 6.5, width: 13, height: 13 }));
-  for (const { from, start, control, end, to, spaces } of tracks) {
+  for (const { route, from, start, control, end, to, spaces } of tracks) {
+    const ink = slotFootprint(route.type);
     for (const space of spaces) {
       const radians = space.angle * Math.PI / 180;
       const c = Math.abs(Math.cos(radians)), s = Math.abs(Math.sin(radians));
-      const width = c * (slot.length + 1.2) + s * (slot.width + 1.2);
-      const height = s * (slot.length + 1.2) + c * (slot.width + 1.2);
+      const width = c * ink.length + s * ink.width;
+      const height = s * ink.length + c * ink.width;
       boxes.push({ x: space.x - width / 2, y: space.y - height / 2, width, height });
     }
     const upperLength = Math.hypot(start.x - control.x, start.y - control.y) + Math.hypot(end.x - control.x, end.y - control.y);

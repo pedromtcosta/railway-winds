@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { europeMap } from "@railway-winds/game-engine/maps";
 import { cities, coordinates, extent, project, type Point } from "../src/europe";
-import { layTracks, slot } from "../src/tracks";
+import { layTracks, slot, slotFootprint } from "../src/tracks";
 import { cartogram, type Anchor } from "../src/cartogram";
-import { spaceSymbol } from "../src/board";
+import { spaceSymbol, trackSpaces } from "../src/board";
 
 const tracks = layTracks(europeMap.routes);
 
@@ -20,14 +20,46 @@ test("every engine city has a distinct geographic position within the Europe boa
   }
 });
 
-test("the engine supplies the track IDs and space counts, and every space has identical dimensions", () => {
+test("the engine supplies the track IDs and space counts, and every space has the same base rectangle", () => {
   // Check the actual SVG glyph, including the different treatments for ferries and underground tracks.
   expect(new Set(tracks.map(track => track.route.id))).toEqual(new Set(europeMap.routes.map(route => route.id)));
   for (const { route, spaces } of tracks) {
     expect(spaces).toHaveLength(route.length);
-    const rect = spaceSymbol(route.type, route.color).match(/<rect[^>]*>/)![0];
+    const rect = spaceSymbol(route.type, route.color).match(/<rect class="slot-face"[^>]*>/)![0];
     expect(rect).toContain(`width="${slot.length}"`);
     expect(rect).toContain(`height="${slot.width}"`);
+  }
+});
+
+test("each ferry lane shows one ship per required locomotive and keeps its full space count", () => {
+  // Check complete crossings, partial payments and both tracks of each parallel ferry independently.
+  for (const track of tracks) {
+    const { route } = track;
+    const svg = trackSpaces(track);
+    const ships = route.type === "ferry" ? route.requiredLocomotives : 0;
+    const spaces = svg.split('<g class="space"').slice(1);
+    expect(spaces, route.id).toHaveLength(route.length);
+    expect(spaces.filter(space => space.includes('class="ferry-ship"')), route.id).toHaveLength(ships);
+    expect(svg.match(/class="ferry-ship"/g) ?? [], route.id).toHaveLength(ships);
+    if (ships) expect(svg).toContain(`${ships} locomotive${ships === 1 ? "" : "s"} required`);
+  }
+});
+
+test("each underground space has an exterior border around the usual colored face", () => {
+  // A continuous frame needs clearance on the ends as well as on the sides.
+  const tunnel = slotFootprint("underground"), regular = slotFootprint("regular");
+  expect(tunnel.length).toBeGreaterThan(regular.length);
+  expect(tunnel.width).toBeGreaterThan(regular.width);
+  for (const track of tracks) {
+    const { route } = track;
+    const count = route.type === "underground" ? route.length : 0;
+    expect(trackSpaces(track).match(/class="tunnel-border"/g) ?? [], route.id).toHaveLength(count);
+    if (!count) continue;
+    // The frame is painted first. Everything painted over it matches a standard slot of this color.
+    const svg = spaceSymbol(route.type, route.color);
+    const border = svg.match(/<g class="tunnel-border"[\s\S]*?<\/g>/)![0];
+    expect(svg.indexOf(border)).toBeLessThan(svg.indexOf('class="slot-face"'));
+    expect(svg.replace(border, "")).toBe(spaceSymbol("regular", route.color));
   }
 });
 
@@ -46,7 +78,7 @@ function arc(start: Point, control: Point, end: Point, t: number) {
 }
 
 test("spaces follow the curve at equal distance intervals, with equal clearance at both stations", () => {
-  for (const { start, control, end, spaces } of tracks) {
+  for (const { route, start, control, end, spaces } of tracks) {
     // The control lies on the chord's perpendicular bisector, so projecting each center onto the chord recovers t.
     const dx = end.x - start.x, dy = end.y - start.y;
     const centers = spaces.map(space => {
@@ -59,11 +91,12 @@ test("spaces follow the curve at equal distance intervals, with equal clearance 
       expect(space.angle).toBeCloseTo(angle, 5);
       return arc(start, control, end, t);
     });
-    const clearStart = centers[0] - slot.length/2;
-    const clearEnd = arc(start, control, end, 1) - centers.at(-1)! - slot.length/2;
+    const length = slotFootprint(route.type).length;
+    const clearStart = centers[0] - length/2;
+    const clearEnd = arc(start, control, end, 1) - centers.at(-1)! - length/2;
     expect(clearStart).toBeGreaterThan(4);
     expect(Math.abs(clearStart - clearEnd)).toBeLessThan(0.02);
-    const gaps = centers.slice(1).map((center, i) => center - centers[i] - slot.length);
+    const gaps = centers.slice(1).map((center, i) => center - centers[i] - length);
     for (const gap of gaps) {
       expect(gap).toBeGreaterThan(1);
       expect(Math.abs(gap - gaps[0])).toBeLessThan(0.02);

@@ -22,7 +22,7 @@ export const coordinates: Readonly<Record<string, [number, number]>> = {
 const positions: Readonly<Record<string, [number, number]>> = {
   Edinburgh: [155, 58], London: [189, 212], Amsterdam: [375, 195], Brussels: [343, 300],
   Brest: [70, 367], Dieppe: [205, 323], Paris: [305, 408], Pamplona: [214, 504],
-  Madrid: [181, 601], Lisbon: [45, 608], Cadiz: [150, 724], Barcelona: [315, 642],
+  Madrid: [175, 619], Lisbon: [45, 608], Cadiz: [150, 724], Barcelona: [315, 642],
   Marseille: [445, 621], Rome: [619, 612], Palermo: [635, 753], Brindisi: [742, 681],
   Athens: [912, 728], Smyrna: [1064, 713], Ancora: [1204, 681], Erzurum: [1390, 619],
   Constantinople: [1057, 597], Sofia: [913, 586], Venice: [598, 539], Zurich: [450, 493],

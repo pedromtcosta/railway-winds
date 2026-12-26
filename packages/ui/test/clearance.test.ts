@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { europeMap } from "@railway-winds/game-engine/maps";
 import { cities, extent, type Point } from "../src/europe";
 import { labelLayout } from "../src/labels";
-import { layTracks, slot } from "../src/tracks";
+import { layTracks, slotFootprint } from "../src/tracks";
 
 const tracks = layTracks(europeMap.routes);
 
@@ -30,9 +30,12 @@ function touches(a: Rectangle, b: Rectangle) {
   return [a.x, a.y, b.x, b.y].every(axis => projection(delta, axis) <= radius(a, axis) + radius(b, axis));
 }
 
-const spaces = tracks.flatMap(({ route, spaces }) => spaces.map((p, i) => ({
-  id: route.id, name: `${route.id} space ${i + 1}`, box: rectangle(p, slot.length + 1.1, slot.width + 1.1, p.angle),
-})));
+const spaces = tracks.flatMap(({ route, spaces }) => {
+  const ink = slotFootprint(route.type);
+  return spaces.map((p, i) => ({
+    id: route.id, name: `${route.id} space ${i + 1}`, box: rectangle(p, ink.length, ink.width, p.angle),
+  }));
+});
 const stations = cities.map(p => ({ name: p.name, box: rectangle(p, 11.6, 11.6) }));
 
 test("all train spaces clear the board edge, stations and other train spaces", () => {

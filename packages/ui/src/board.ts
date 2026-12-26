@@ -6,7 +6,7 @@ import { europeMap } from "@railway-winds/game-engine/maps";
 import type { RouteColor, RouteType } from "@railway-winds/game-engine";
 import { cities, project, projection } from "./europe";
 import { labelLayout } from "./labels";
-import { layTracks, slot } from "./tracks";
+import { layTracks, slot, tunnelBorderStroke, type Track } from "./tracks";
 
 const world = atlas as unknown as Topology<{ countries: GeometryCollection<{ name: string }>; land: GeometryCollection }>;
 const tracks = layTracks(europeMap.routes);
@@ -63,15 +63,36 @@ function regions() {
   }).join("");
 }
 
-/** Draw an empty recessed space with the same outer dimensions for each kind of track. */
-export function spaceSymbol(type: RouteType, color: RouteColor) {
+/** Draw the underground masonry around the colored face and any ferry marking inside it. */
+export function spaceSymbol(type: RouteType, color: RouteColor, angle = 0) {
   const [fill, edge] = palette[color];
+  const outline = `x="${-slot.length / 2}" y="${-slot.width / 2}" width="${slot.length}" height="${slot.width}" rx="1.6"`;
+  const border = type === "underground" ? `<g class="tunnel-border" fill="none">
+    <rect ${outline} stroke="#525f58" stroke-width="${tunnelBorderStroke}"/>
+    <rect ${outline} stroke="#d5cbb5" stroke-width="${tunnelBorderStroke - 1.4}"
+      pathLength="60" stroke-dasharray="4.6 1.4"/></g>` : "";
   let detail = "";
-  if (type === "underground") detail = '<path d="M-7 -3.5v7 M7 -3.5v7" stroke-width="1" opacity=".8"/>';
-  if (type === "ferry") detail = '<path d="M-7 .5q1.75 -2.8 3.5 0t3.5 0t3.5 0t3.5 0" stroke-width=".9"/>';
-  return `<g stroke="${edge}" fill="none"><rect x="${-slot.length / 2}" y="${-slot.width / 2}" width="${slot.length}"
-    height="${slot.width}" rx="1.6" fill="${fill}" stroke-width="1.1"/>
+  if (type === "ferry") {
+    const upright = Math.abs(angle) > 90 ? ' transform="rotate(180)"' : "";
+    detail = `<g class="ferry-ship"${upright} fill="#344f54" stroke="none">
+      <path d="M-8 .4H4.3L8-1 5.2 2.8Q4.5 3.5 3.2 3.5H-4.4Q-6 3.5-6.9 2.2Z"/>
+      <path d="M-5-.3v-2.4h2.8v-1.4H0v1.4h2.4L4-.3Z"/>
+      <path d="M-3.9-1.4h1.5m1.1 0H.2" fill="none" stroke="#f7f3de" stroke-width=".8"/></g>`;
+  }
+  return `<g stroke="${edge}" fill="none">${border}<rect class="slot-face" ${outline} fill="${fill}" stroke-width="${slot.stroke}"/>
     <path d="M-8 -3h16" stroke="#fffaf0" opacity=".55" stroke-width=".8"/>${detail}</g>`;
+}
+
+/** Render one lane, marking one space per locomotive in this ferry's minimum payment. */
+export function trackSpaces({ route, spaces }: Track) {
+  const minimum = route.type === "ferry" ? route.requiredLocomotives : 0;
+  const cost = minimum ? ` · ${minimum} locomotive${minimum === 1 ? "" : "s"} required` : "";
+  const title = `${route.endpoints.map(c => c.name).join(" – ")} · ${route.type} · ${route.length} spaces${cost}`;
+  const marks = spaces.map((p, i) => {
+    const type = route.type === "ferry" && i >= minimum ? "grey" : route.type;
+    return `<g class="space" transform="translate(${p.x} ${p.y}) rotate(${p.angle})">${spaceSymbol(type, route.color, p.angle)}</g>`;
+  });
+  return `<g data-route="${route.id}"><title>${title}</title>${marks.join("")}</g>`;
 }
 
 /** Render the engine's tracks behind the station labels. */
@@ -79,11 +100,7 @@ function railways() {
   const lines = tracks.map(({ route, from, start, control, end, to }) =>
     `<path class="track-line ${route.type}" d="M${from.x},${from.y} L${start.x},${start.y}
       Q${control.x},${control.y} ${end.x},${end.y} L${to.x},${to.y}"/>`).join("");
-  const spaces = tracks.map(({ route, spaces }) =>
-    `<g data-route="${route.id}"><title>${route.endpoints.map(c => c.name).join(" – ")} · ${route.type} · ${route.length} spaces</title>` +
-    spaces.map(p => `<g class="space" transform="translate(${p.x} ${p.y}) rotate(${p.angle})">${spaceSymbol(route.type, route.color)}</g>`).join("") + "</g>"
-  ).join("");
-  return lines + spaces;
+  return lines + tracks.map(trackSpaces).join("");
 }
 
 /** Draw each marker at its engine city's board position. */
