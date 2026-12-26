@@ -1,3 +1,4 @@
+import { scoreStationTickets } from "@railway-winds/game-engine/scoring";
 import type { RTCDataChannel } from "werift";
 import { exchangeTimeout, readOffer, signReply } from "./manual";
 import { generateSecretKey, getPublicKey } from "nostr-tools/pure";
@@ -8,6 +9,9 @@ import { createReconnect, openMailbox, readSeatKey, type SeatInvite, type SeatRe
 import { profileName, type RoomState } from "./room";
 import { boardMessage, readSnapshot, receiptMessage, roomMessage } from "./messages";
 import type { Board, PlayerState, Receipt } from "./table";
+
+/** Bound the optional search performed on this guest for a pre-automatic-scoring host. */
+const legacyStationSearchBudget = 1_000_000;
 
 class ReconnectRequired extends Error {}
 
@@ -122,6 +126,18 @@ function guestEndpoint(peer: ReturnType<typeof createPeer>, expectedPlayer?: str
       if (status !== "closed") void peer.close();
     }
   });
+  /** Older hosts request station choices in a separate revision. Answer from the same scoring rules. */
+  function settleLegacyStations() {
+    if (state.phase !== "scoring" || !state.pendingStationPlayers.includes(state.playerId)) return;
+    const routes = new Map(board.routes.map(route => [route.id, route]));
+    const claims = state.claimedRoutes.map(({ playerId, routeId }) => ({ playerId, route: routes.get(routeId)! }));
+    const { stationChoices } = scoreStationTickets({
+      playerId: state.playerId, objectives: state.hand.objectives,
+      stationCities: state.stations.filter(station => station.playerId === state.playerId).map(station => station.city.name),
+    }, claims, legacyStationSearchBudget);
+    // If another player settled first, their broadcast supplies the new revision for our next attempt.
+    send(channel!, { id: crypto.randomUUID(), revision: state.revision, action: { type: "chooseStationRoutes", choices: stationChoices } });
+  }
   function attach(incoming: RTCDataChannel) {
     if (channel || incoming.label !== channelLabel || !incoming.ordered ||
       incoming.maxRetransmits !== null || incoming.maxPacketLifeTime !== null) { incoming.close(); return; }
@@ -143,6 +159,7 @@ function guestEndpoint(peer: ReturnType<typeof createPeer>, expectedPlayer?: str
             if (expectedPlayer !== undefined && state.playerId !== expectedPlayer) throw new Error();
             room = roomMessage.parse(message.room);
             welcomed = true;
+            settleLegacyStations();
             ready.resolve();
             break;
           case "room":
@@ -153,6 +170,7 @@ function guestEndpoint(peer: ReturnType<typeof createPeer>, expectedPlayer?: str
             const next = readSnapshot(message.state);
             if (next.playerId !== state.playerId) throw new Error();
             state = next;
+            settleLegacyStations();
             updates.dispatchEvent(new Event("change"));
             break;
           }

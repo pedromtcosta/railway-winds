@@ -144,14 +144,6 @@ select,input,textarea {font:inherit;color:#344638;}
 .seat-banner h2,.table-tools button { overflow-wrap:anywhere; }
 .loading {padding:22px;}
 #board.playable [data-route],#board.playable [data-track-line],#board.playable [data-city] {cursor:pointer;}
-#board .loan-option,#board .loan-endpoint { cursor:pointer; }
-#board .track-line.loan-option { stroke:#87642b; stroke-width:6; stroke-dasharray:3 2; pointer-events:stroke; }
-#board .track-line.loan-selected { stroke:#1c6c5f; stroke-width:7; stroke-dasharray:none; }
-#board .loan-option .carriage rect { stroke:#fff2c2; stroke-width:2; }
-#board .loan-option:hover .carriage rect,#board .loan-selected .carriage rect { stroke:#174f43; stroke-width:2.7; }
-#board .loan-endpoint>circle:first-child { stroke:#1c6c5f; stroke-width:5; }
-.loan-stations { margin:0 0 10px; padding:8px; border:1px solid var(--rule); border-radius:6px; }
-.loan-stations legend { font-size:13px; }
 #board.playable [data-route]:hover .slot-face,.targeted .slot-face {stroke:#244e47;stroke-width:2.2px;}
 [data-city].targeted>circle:first-child {stroke:#244e47;stroke-width:3;}
 .card-flight {position:fixed;z-index:8;pointer-events:none;display:grid;place-content:center;text-align:center;box-shadow:0 6px 16px #36473c40;border:1px solid #687869;font:15px Georgia,serif;}

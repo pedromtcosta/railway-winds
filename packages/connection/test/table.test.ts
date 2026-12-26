@@ -34,11 +34,10 @@ test("the wire protocol accepts each engine move and rejects malformed arguments
     { type: "purchaseTrainCard", cardId: "a" }, { type: "buildStation", cityName: "X", cardIds: ["b"] },
     { type: "buildRoute", routeId: "r", cardIds: ["c"] }, { type: "resolveUnderground", extraCardIds: null },
     { type: "resolveUnderground", extraCardIds: ["d"] },
-    { type: "chooseStationRoutes", choices: [{ cityName: "X", routeId: "r" }] },
   ] satisfies GameAction[]) expect(parseAction({ ...action, playerId: "someone else" })).toEqual(action);
   for (const bad of [null, { type: "hand" }, { type: "keepObjectives", ids: "a" },
     { type: "purchaseTrainCard" }, { type: "resolveUnderground", extraCardIds: [1] },
-    { type: "chooseStationRoutes", choices: [{ cityName: "X" }] }]) {
+    { type: "chooseStationRoutes", choices: [{ cityName: "X", routeId: "r" }] }]) {
     expect(() => parseAction(bad)).toThrow();
   }
 });

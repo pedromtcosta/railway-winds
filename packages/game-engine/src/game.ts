@@ -6,7 +6,7 @@ import {
   type RouteBuildDetails, type RouteBuildResult, type RouteClaim,
 } from "./route-claim";
 import { createEuropeTrainCards, trainCardColors, type TrainCard } from "./train-cards";
-import { determineResult, scoreGame, type GameResult, type PlayerScore, type StationChoice } from "./scoring";
+import { determineResult, scoreGame, type GameResult, type PlayerScore } from "./scoring";
 
 /** A ticket describing a connection between two cities and its point value. */
 export type Objective = {
@@ -120,9 +120,7 @@ export class Game implements GameState {
   #turn = 0;
   /** Full turns still due after the trigger. Undefined until a player ends a turn at the train threshold. */
   #finalTurnsRemaining?: number;
-  /** Confirmed station loans for each seat, including empty selections. */
-  readonly #stationChoices = new Map<string, readonly StationChoice[]>();
-  /** Final score sheet, published once the last station owner decides. */
+  /** Final score sheet, published with the last turn. */
   #scores?: readonly PlayerScore[];
   /** Train picks left this turn. A pending objective or underground decision uses both picks. */
   #picksRemaining = trainCardPicksPerTurn;
@@ -239,10 +237,9 @@ export class Game implements GameState {
     return this.currentPlayerId === undefined ? 0 : this.#picksRemaining;
   }
 
-  /** Current stage, including the final round and the post-play station selection. */
-  get phase(): "opening" | "turns" | "final-round" | "scoring" | "finished" {
+  /** Current stage of play. Scores are available as soon as the last turn ends. */
+  get phase(): "opening" | "turns" | "final-round" | "finished" {
     if (this.#scores) return "finished";
-    if (this.#finalTurnsRemaining === 0) return "scoring";
     if (this.#finalTurnsRemaining !== undefined) return "final-round";
     for (const hand of this.#hands.values()) {
       if (hand.opening !== "ready") return "opening";
@@ -250,7 +247,7 @@ export class Game implements GameState {
     return "turns";
   }
 
-  /** Active seat during regular and final turns. Station decisions after play can arrive in any order. */
+  /** Active seat during regular and final turns. */
   get currentPlayerId(): string | undefined {
     const phase = this.phase;
     return phase === "turns" || phase === "final-round" ? this.playerIds[this.#turn % this.playerIds.length] : undefined;
@@ -262,7 +259,7 @@ export class Game implements GameState {
   /** Full final turns remaining, including the active one. Undefined until the final round starts. */
   get finalTurnsRemaining(): number | undefined { return this.#finalTurnsRemaining; }
 
-  /** Final score breakdowns in seating order, available after all station choices are settled. */
+  /** Final score breakdowns in seating order, available after play ends. */
   get scores(): readonly PlayerScore[] | undefined { return this.#scores; }
 
   /** Train pieces still available to place. Only successfully claimed tracks consume pieces. */
@@ -273,56 +270,6 @@ export class Game implements GameState {
       if (claim.playerId === playerId) remaining -= claim.route.length;
     }
     return remaining;
-  }
-
-  /** Owners who still have a station choice to confirm after the last turn. */
-  get pendingStationPlayers(): readonly string[] {
-    return this.phase === "scoring" ? this.playerIds.filter(id => !this.#stationChoices.has(id)) : [];
-  }
-
-  /** List each opposing track incident to one of this player's stations on the current board. */
-  stationRouteOptions(playerId: string): readonly StationChoice[] {
-    this.#hand(playerId);
-    const options: StationChoice[] = [];
-    for (const { playerId: owner, city } of this.#stations) {
-      if (owner !== playerId) continue;
-      for (const claim of this.#claimedRoutes) {
-        if (claim.playerId !== playerId && claim.route.endpoints.some(endpoint => endpoint.name === city.name)) {
-          options.push({ cityName: city.name, routeId: claim.route.id });
-        }
-      }
-    }
-    return options;
-  }
-
-  /**
-   * Confirm a player's station loans once, after the final round. Pick at most one track per built station.
-   * Omit a station to skip borrowing from it. The same choices apply to every ticket that player holds.
-   */
-  chooseStationRoutes(playerId: string, choices: readonly StationChoice[]): void {
-    if (this.phase !== "scoring" || this.#stationChoices.has(playerId)) throw new Error("No pending station choice for this player.");
-    const options = this.stationRouteOptions(playerId);
-    const cities = new Set<string>();
-    for (const { cityName, routeId } of choices) {
-      if (cities.has(cityName)) throw new Error("Choose at most one route per station.");
-      if (!options.some(option => option.cityName === cityName && option.routeId === routeId)) {
-        throw new Error("Choose an opposing claimed track incident to your station.");
-      }
-      cities.add(cityName);
-    }
-    const confirmed = choices.map(({ cityName, routeId }) => Object.freeze({ cityName, routeId }));
-    this.#stationChoices.set(playerId, Object.freeze(confirmed));
-    this.#scoreIfReady();
-  }
-
-  /** Publish scores when every station owner with an eligible connection has confirmed their choice. */
-  #scoreIfReady(): void {
-    if (this.#stationChoices.size !== this.playerIds.length) return;
-    this.#scores = scoreGame(this.map, this.#claimedRoutes, this.playerIds.map(playerId => ({
-      playerId, objectives: this.#hand(playerId).objectives,
-      stationsBuilt: this.#stations.filter(station => station.playerId === playerId).length,
-      stationChoices: this.#stationChoices.get(playerId)!,
-    })));
   }
 
   /** Look up the mutable hand for a seated player. Throws for an unknown ID. */
@@ -421,10 +368,10 @@ export class Game implements GameState {
     }
     if (this.#passes === this.playerIds.length && this.#finalTurnsRemaining === undefined) this.#finalTurnsRemaining = 0;
     if (this.#finalTurnsRemaining === 0) {
-      for (const id of this.playerIds) {
-        if (this.stationRouteOptions(id).length === 0) this.#stationChoices.set(id, Object.freeze([]));
-      }
-      this.#scoreIfReady();
+      this.#scores = scoreGame(this.map, this.#claimedRoutes, this.playerIds.map(playerId => ({
+        playerId, objectives: this.#hand(playerId).objectives,
+        stationCities: this.#stations.filter(station => station.playerId === playerId).map(station => station.city.name),
+      })));
       return;
     }
     this.#turn++;

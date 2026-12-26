@@ -1,4 +1,4 @@
-import type { Game, RouteBuildResult, StationChoice } from "@railway-winds/game-engine";
+import type { Game, RouteBuildResult } from "@railway-winds/game-engine";
 
 /** The moves a seated player may submit to the host. The connection determines the actor. */
 export type GameAction =
@@ -7,8 +7,7 @@ export type GameAction =
   | { type: "purchaseTrainCard"; cardId: string }
   | { type: "buildRoute"; routeId: string; cardIds: string[] }
   | { type: "buildStation"; cityName: string; cardIds: string[] }
-  | { type: "resolveUnderground"; extraCardIds: string[] | null }
-  | { type: "chooseStationRoutes"; choices: StationChoice[] };
+  | { type: "resolveUnderground"; extraCardIds: string[] | null };
 
 /** Check an incoming JSON object before reading its fields. */
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -42,16 +41,6 @@ export function parseAction(value: unknown): GameAction {
     case "resolveUnderground":
       if (value.extraCardIds === null || ids(value.extraCardIds)) return { type, extraCardIds: value.extraCardIds };
       break;
-    case "chooseStationRoutes":
-      if (Array.isArray(value.choices)) {
-        const choices = value.choices.map(choice => {
-          if (!isRecord(choice) || typeof choice.cityName !== "string" || typeof choice.routeId !== "string") {
-            throw new Error("Invalid station choice.");
-          }
-          return { cityName: choice.cityName, routeId: choice.routeId };
-        });
-        return { type, choices };
-      }
   }
   throw new Error("Unknown action or invalid arguments.");
 }
@@ -68,6 +57,5 @@ export function applyAction(game: Game, actor: string, action: GameAction): Rout
     case "buildRoute": return game.buildRoute(actor, action.routeId, action.cardIds);
     case "buildStation": game.buildStation(actor, action.cityName, action.cardIds); break;
     case "resolveUnderground": return game.resolveUnderground(actor, action.extraCardIds);
-    case "chooseStationRoutes": game.chooseStationRoutes(actor, action.choices); break;
   }
 }

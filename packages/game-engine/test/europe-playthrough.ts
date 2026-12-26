@@ -1,6 +1,6 @@
 import { expect } from "bun:test";
 import {
-  type Game, type ObjectiveCard, type Route, type StationChoice, type TrainCard, type TrainCardColor,
+  type Game, type ObjectiveCard, type Route, type TrainCard, type TrainCardColor,
 } from "@railway-winds/game-engine";
 import { europeMap } from "@railway-winds/game-engine/maps";
 
@@ -63,22 +63,20 @@ function longestTrail(tracks: readonly Route[]): number {
   }));
 }
 
-/** Check the published score sheet against the final pieces, tickets, and the players' actual station decisions. */
-export function checkFinalScores(game: Game, choices: ReadonlyMap<string, readonly StationChoice[]> = new Map()): void {
+/** Check the published score sheet against the final pieces, tickets, and the station tracks used for tickets. */
+export function checkFinalScores(game: Game): void {
   expect(game.map).toBe(europeMap);
   expect(game.phase).toBe("finished");
   expect(game.finalTurnsRemaining).toBe(0);
   expect(game.currentPlayerId).toBeUndefined();
-  expect(game.pendingStationPlayers).toEqual([]);
   checkSupplies(game);
-  checkEuropeScoreSheet(game, choices);
+  checkEuropeScoreSheet(game);
   expect(() => game.drawTrainCard(game.playerIds[0])).toThrow();
 }
 
-/** Recompute each score from the final tracks, hands, and station decisions, including on networked tables. */
+/** Recompute each score from the final tracks, hands, and station loans, including on networked tables. */
 export function checkEuropeScoreSheet(
   game: Pick<Game, "playerIds" | "claimedRoutes" | "stations" | "scores" | "hand" | "trainsRemaining" | "result">,
-  choices: ReadonlyMap<string, readonly StationChoice[]>,
 ): void {
   const trackIds = game.claimedRoutes.map(claim => claim.route.id);
   expect(new Set(trackIds).size).toBe(trackIds.length);
@@ -91,7 +89,8 @@ export function checkEuropeScoreSheet(
   const tied = lengths.filter(length => length === longest).length;
   const pointsByLength: Record<number, number> = { 1: 1, 2: 2, 3: 4, 4: 7, 6: 15, 8: 21 };
   for (const [index, player] of game.playerIds.entries()) {
-    const loans = choices.get(player) ?? [];
+    const loans = scores[index].stationChoices;
+    expect(new Set(loans.map(loan => loan.cityName)).size).toBe(loans.length);
     const borrowed = loans.map(loan => {
       const claim = game.claimedRoutes.find(claim => claim.route.id === loan.routeId)!;
       expect(claim.playerId).not.toBe(player);
@@ -200,8 +199,8 @@ function playTurn(game: Game, player: string, turn: number): void {
   takeTrains(game, player, turn);
 }
 
-/** Finish a game from its current turn, optionally skipping station loans to compare final ticket outcomes. */
-export function playToCompletion(game: Game, useStation = (_player: string, _choice: StationChoice) => true): void {
+/** Finish a game and verify the scores published on the last turn. */
+export function playToCompletion(game: Game): void {
   expect(game.map).toBe(europeMap);
   expect(game.phase).toBe("turns");
   let trigger: string | undefined;
@@ -220,13 +219,5 @@ export function playToCompletion(game: Game, useStation = (_player: string, _cho
   expect(trigger).toBeDefined();
   const start = game.playerIds.indexOf(trigger!) + 1;
   expect(lastTurns).toEqual([...game.playerIds.slice(start), ...game.playerIds.slice(0, start)]);
-  const decisions = new Map<string, StationChoice[]>();
-  for (const player of game.pendingStationPlayers) {
-    const selected = new Map<string, StationChoice>();
-    for (const option of game.stationRouteOptions(player)) selected.set(option.cityName, option);
-    const loans = [...selected.values()].filter(choice => useStation(player, choice));
-    decisions.set(player, loans);
-    game.chooseStationRoutes(player, loans);
-  }
-  checkFinalScores(game, decisions);
+  checkFinalScores(game);
 }

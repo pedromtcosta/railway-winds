@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import { hostGame, joinGame, type GameAction, type PlayerState } from "@railway-winds/connection";
-import type { StationChoice } from "@railway-winds/game-engine";
 import { europeMap } from "@railway-winds/game-engine/maps";
 import { checkEuropeScoreSheet, ids, payment, seededShuffle } from "../../game-engine/test/europe-playthrough";
 import { localRelay, loopback, waitFor } from "./loopback";
@@ -98,10 +97,10 @@ async function playTurn(seat: Seat, turn: number, play: Play) {
 }
 
 test.each([
-  { scenario: "two seats decline station loans", players: ["Ana", "Ben"], hostId: "Ben", seed: 7, borrow: false, resumeTunnel: false },
-  { scenario: "three seats resume a tunnel claim", players: ["Ana", "Ben", "Cy"], hostId: "Ben", seed: 10, borrow: true, resumeTunnel: true },
-  { scenario: "five seats borrow opposing tracks", players: ["Ana", "Ben", "Cy", "Dee", "Eli"], hostId: "Cy", seed: 73, borrow: true, resumeTunnel: false },
-])("full Europe game over WebRTC: $scenario", async ({ players, hostId, seed, borrow, resumeTunnel }) => {
+  { scenario: "two seats score their stations", players: ["Ana", "Ben"], hostId: "Ben", seed: 7, resumeTunnel: false },
+  { scenario: "three seats resume a tunnel claim", players: ["Ana", "Ben", "Cy"], hostId: "Ben", seed: 10, resumeTunnel: true },
+  { scenario: "five seats reach final standings", players: ["Ana", "Ben", "Cy", "Dee", "Eli"], hostId: "Cy", seed: 73, resumeTunnel: false },
+])("full Europe game over WebRTC: $scenario", async ({ players, hostId, seed, resumeTunnel }) => {
   const relay = localRelay();
   const seats = new Map<string, Seat>();
   try {
@@ -174,18 +173,7 @@ test.each([
     expect(trigger).toBeDefined();
     const next = players.findIndex(id => id === trigger) + 1;
     expect(finalTurns).toEqual([...players.slice(next), ...players.slice(0, next)]);
-    expect(host.state.phase).toBe("scoring");
-    expect(host.state.scores).toBeUndefined();
-
-    // Each owner decides from their own options. Test both declining loans and borrowing an opposing track.
-    const decisions = new Map<string, StationChoice[]>();
-    for (const id of host.state.pendingStationPlayers) {
-      const options = seats.get(id)!.state.stationOptions;
-      expect(options.length).toBeGreaterThan(0);
-      const choices = borrow ? [options[0]] : [];
-      await play(id, { type: "chooseStationRoutes", choices });
-      decisions.set(id, choices);
-    }
+    // The last move broadcasts the finished standings to every seat.
     const final = host.state;
     expect(final.phase).toBe("finished");
     expect(final.currentPlayerId).toBeUndefined();
@@ -198,9 +186,9 @@ test.each([
       claimedRoutes: final.claimedRoutes.map(({ playerId, routeId }) => ({ playerId, route: routes.get(routeId)! })),
       trainsRemaining: id => final.players.find(player => player.id === id)!.trains,
       hand: id => seats.get(id)!.state.hand,
-    }, decisions);
+    });
     for (const required of ["replaceObjectives", "keepObjectives", "drawObjectives", "buildStation", "buildRoute",
-      "drawTrainCard", "purchaseTrainCard", "chooseStationRoutes"] as const) expect(moves.has(required)).toBe(true);
+      "drawTrainCard", "purchaseTrainCard"] as const) expect(moves.has(required)).toBe(true);
     await expect(seats.get(players[0])!.play({ type: "drawTrainCard" })).rejects.toThrow();
     expect(host.state.revision).toBe(final.revision);
   } finally {

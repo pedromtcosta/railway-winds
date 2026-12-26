@@ -84,7 +84,6 @@ test("the trigger seat goes last and another player crossing the threshold canno
   expect(game.scores?.map(score => score.playerId)).toEqual([...game.playerIds]);
   expect(() => game.drawTrainCard("cy")).toThrow();
   expect(() => game.passTurn("ben")).toThrow();
-  expect(() => game.chooseStationRoutes("ben", [])).toThrow();
 });
 
 test("a tunnel consumes only the printed length and only after a successful payment", () => {
@@ -147,7 +146,7 @@ test.each(["declined", "unaffordable"] as const)("the %s tunnel outcome ends the
   expect(game.scores?.[0]).toMatchObject({ longestRouteLength: 0, longestRoutePoints: 0, routePoints: 0, total: -2 });
 });
 
-test.each(["BC", "BX"])("Ana chooses %s at her station for all tickets while track ownership and the longest route stay separate", loan => {
+test("each player automatically borrows the best eligible track for their whole hand", () => {
   const ab = track("A", "B", 2), cd = track("C", "D"), bc = track("B", "C"), bx = track("B", "X", 2);
   const by = track("B", "Y");
   const map = new GameMap([ab, cd, bc, bx, by], {
@@ -164,37 +163,18 @@ test.each(["BC", "BX"])("Ana chooses %s at her station for all tickets while tra
   build(game, "ben", bx);
   build(game, "ana", cd);
   build(game, "ben", bc);
-  expect(() => game.chooseStationRoutes("ana", [{ cityName: "B", routeId: loan }])).toThrow();
-  drawTwo(game, "ana");
-  expect(game.phase).toBe("scoring");
-  expect(game.currentPlayerId).toBeUndefined();
-  expect(game.pendingStationPlayers).toEqual(["ana", "ben"]);
-  expect(game.stationRouteOptions("ana")).toEqual([{ cityName: "B", routeId: "BX" }, { cityName: "B", routeId: "BC" }]);
-  expect(() => game.drawTrainCard("ana")).toThrow();
-  // Reject borrowing both tracks at B, Ana's own track, an unbuilt track, and use of Ben's station.
-  const choices = [{ cityName: "B", routeId: loan }];
-  for (const invalid of [
-    [...choices, { cityName: "B", routeId: "BC" }], [{ cityName: "B", routeId: "AB" }],
-    [{ cityName: "B", routeId: "BY" }], [{ cityName: "A", routeId: "AB" }],
-  ]) expect(() => game.chooseStationRoutes("ana", invalid)).toThrow();
-  expect(game.pendingStationPlayers).toEqual(["ana", "ben"]);
-  game.chooseStationRoutes("ana", choices);
-  choices[0].routeId = loan === "BC" ? "BX" : "BC";
-  expect(() => game.chooseStationRoutes("ana", [])).toThrow();
-  expect(game.pendingStationPlayers).toEqual(["ben"]);
   expect(game.scores).toBeUndefined();
-  // Ben skips borrowing. His built station earns zero either way, and he alone owns a three-space trail.
-  game.chooseStationRoutes("ben", []);
+  drawTwo(game, "ana");
   expect(game.phase).toBe("finished");
   const [ana, ben] = game.scores!;
-  expect(ana.objectives.map(card => card.points)).toEqual(loan === "BC" ? [9, 6, -4] : [-9, -6, 4]);
+  expect(ana.objectives.map(card => card.points)).toEqual([9, 6, -4]);
   expect(ana).toMatchObject({
-    objectivePoints: loan === "BC" ? 11 : -11, routePoints: 3, longestRouteLength: 2, longestRoutePoints: 0,
-    stationChoices: [{ cityName: "B", routeId: loan }], unusedStations: 1, unusedStationPoints: 6, total: loan === "BC" ? 20 : -2,
+    objectivePoints: 11, routePoints: 3, longestRouteLength: 2, longestRoutePoints: 0,
+    stationChoices: [{ cityName: "B", routeId: "BC" }], unusedStations: 1, unusedStationPoints: 6, total: 20,
   });
   expect(ben).toMatchObject({
-    routePoints: 3, longestRouteLength: 3, longestRoutePoints: 13, objectivePoints: -19,
-    unusedStations: 1, unusedStationPoints: 6, total: 3,
+    routePoints: 3, longestRouteLength: 3, longestRoutePoints: 13, objectivePoints: 1, stationChoices: [{ cityName: "A", routeId: "AB" }],
+    unusedStations: 1, unusedStationPoints: 6, total: 23,
   });
 });
 
@@ -211,9 +191,8 @@ test("two stations can bridge a ticket through two opposing tracks without exten
   build(game, "ben", cd);
   build(game, "ana", bc);
   drawTwo(game, "ben");
-  expect(game.pendingStationPlayers).toEqual(["ana"]);
-  expect(() => game.chooseStationRoutes("ana", [{ cityName: "B", routeId: "CD" }])).toThrow();
-  game.chooseStationRoutes("ana", [{ cityName: "B", routeId: "AB" }, { cityName: "C", routeId: "CD" }]);
+  expect(game.phase).toBe("finished");
+  expect(game.scores?.[0].stationChoices).toEqual([{ cityName: "B", routeId: "AB" }, { cityName: "C", routeId: "CD" }]);
   expect(game.scores?.[0]).toMatchObject({ objectivePoints: 10, longestRouteLength: 2, longestRoutePoints: 20, unusedStationPoints: 4 });
   expect(game.scores?.[1]).toMatchObject({ objectivePoints: -10, longestRouteLength: 1, longestRoutePoints: 0, unusedStationPoints: 12 });
 });
@@ -229,6 +208,6 @@ test("a station with no opposing track ends play automatically and earns no unbu
   expect(game.trainsRemaining("ana")).toBe(0);
   game.buildStation("ana", "A", [game.hand("ana").trainCards[0].id]);
   expect(game.phase).toBe("finished");
-  expect(game.pendingStationPlayers).toEqual([]);
+  expect(game.scores?.[0].stationChoices).toEqual([]);
   expect(game.scores?.[0]).toMatchObject({ objectivePoints: 2, longestRouteLength: 1, unusedStationPoints: 0, total: 23 });
 });

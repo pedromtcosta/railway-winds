@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
-import { acceptManualOffer, hostGame } from "@railway-winds/connection";
+import { acceptManualOffer, hostGame, Table } from "@railway-winds/connection";
 import { loopback, waitFor } from "./loopback";
 
 test("a manual reply admits one invited seat, and a fresh exchange resumes its hand", async () => {
@@ -66,3 +66,33 @@ test("a manual reply admits one invited seat, and a fresh exchange resumes its h
     await host.close();
   }
 }, 45_000);
+
+test("a guest joining an older host during station scoring answers with its best track", async () => {
+  // Simulate the earlier host snapshot and observe the actual command sent on the guest's data channel.
+  const table = new Table(["Ana", "Ben"]);
+  const state = table.state("Ben");
+  const route = table.board.routes.find(track => track.id === "dieppe--paris")!;
+  const choice = { cityName: "Paris", routeId: route.id };
+  const read = spyOn(Table.prototype, "state").mockReturnValue({
+    ...state, phase: "scoring", pendingStationPlayers: ["Ben"], stationOptions: [choice],
+    stations: [{ playerId: "Ben", city: { name: "Paris" } }], claimedRoutes: [{ playerId: "Ana", routeId: route.id }],
+    hand: { ...state.hand, objectives: [{ id: "ticket", endpoints: route.endpoints, points: 3 }] },
+  });
+  const submit = spyOn(Table.prototype, "submit").mockReturnValue({ revision: state.revision + 1 });
+  const host = await hostGame({ hostId: "Ana", players: ["Ana", "Ben"], peerOptions: loopback });
+  let guest: Awaited<ReturnType<typeof acceptManualOffer>> | undefined;
+  try {
+    guest = await acceptManualOffer(await host.createManualOffer("Ben"), loopback);
+    await host.applyManualReply("Ben", guest.reply);
+    await guest.connected;
+    await waitFor(() => submit.mock.calls.length > 0);
+    expect(submit.mock.calls[0]).toEqual(["Ben", {
+      id: expect.any(String), revision: state.revision, action: { type: "chooseStationRoutes", choices: [choice] },
+    }]);
+  } finally {
+    read.mockRestore();
+    submit.mockRestore();
+    await guest?.close();
+    await host.close();
+  }
+});

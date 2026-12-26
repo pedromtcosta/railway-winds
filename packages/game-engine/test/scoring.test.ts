@@ -10,7 +10,7 @@ function track(id: string, from: string, to: string, length: number): Route {
 
 /** Create a scoring seat with no objectives or station loans. */
 function seat(playerId: string): ScoringPlayer {
-  return { playerId, objectives: [], stationsBuilt: 0, stationChoices: [] };
+  return { playerId, objectives: [], stationCities: [] };
 }
 
 test("a fork counts its two longest arms and a disconnected network competes separately", () => {
@@ -90,6 +90,46 @@ test("boards can set their own piece counts and awards, including zero", () => {
   expect(scores[0]).toMatchObject({ longestRouteLength: 6, routePoints: 19, longestRoutePoints: 0, total: 19 });
   expect(map.endgame).toMatchObject({ startingTrains: 12, finalRoundThreshold: 3, routePoints: { 5: 19 } });
   expect(europeMap.endgame).toMatchObject({ startingTrains: 45, finalRoundThreshold: 2, unusedStationPoints: 4 });
+});
+
+test.each([
+  { value: 7, expectedTrack: "ab", completed: 1, points: 1 },
+  { value: 6, expectedTrack: "ac", completed: 2, points: 0 },
+])("stations maximize ticket points and break a points tie by completed tickets ($value)", scenario => {
+  // A single station can reach B or C. The two tickets to C are worth six points together.
+  const ab = track("ab", "A", "B", 1), ac = track("ac", "A", "C", 1);
+  const objectives = [
+    { id: "big", endpoints: ab.endpoints, points: scenario.value },
+    { id: "small-1", endpoints: ac.endpoints, points: 2 }, { id: "small-2", endpoints: ac.endpoints, points: 4 },
+  ];
+  const [score] = scoreGame(europeMap, [ab, ac].map(route => ({ route, playerId: "ben" })), [
+    { playerId: "ana", objectives, stationCities: ["A"] },
+  ]);
+  expect(score.stationChoices).toEqual([{ cityName: "A", routeId: scenario.expectedTrack }]);
+  expect(score.objectivePoints).toBe(scenario.points);
+  expect(score.objectives.filter(ticket => ticket.completed)).toHaveLength(scenario.completed);
+});
+
+test("a station cannot borrow a connecting track at a different city or an unclaimed track at its own", () => {
+  // Ana owns A–B. A–X is free, and Ben's B–X meets her railway one city away from her station.
+  const ab = track("ab", "A", "B", 1), ax = track("ax", "A", "X", 1), bx = track("bx", "B", "X", 1);
+  const map = new GameMap([ab, ax, bx], { stationRules: europeMap.stationRules });
+  const [score] = scoreGame(map, [{ playerId: "ana", route: ab }, { playerId: "ben", route: bx }], [{
+    playerId: "ana", stationCities: ["A"], objectives: [{ id: "ticket", endpoints: ax.endpoints, points: 5 }],
+  }]);
+  expect(score).toMatchObject({ stationChoices: [], objectivePoints: -5 });
+});
+
+test("equally good paths use the fewest loans and choose a consistent physical track", () => {
+  // A–B–C takes two loans. Either parallel A–C track alone completes the same ticket.
+  const ab = track("ab", "A", "B", 1), bc = track("bc", "B", "C", 1);
+  const ac = track("ac", "A", "C", 1), parallel = track("ac-2", "C", "A", 1);
+  const claims = [ab, bc, parallel, ac].map(route => ({ route, playerId: route === parallel ? "cy" : "ben" }));
+  const [score] = scoreGame(europeMap, claims, [{
+    playerId: "ana", stationCities: ["A", "B", "C"], objectives: [{ id: "ticket", endpoints: ac.endpoints, points: 5 }],
+  }]);
+  expect(score.stationChoices).toEqual([{ cityName: "A", routeId: "ac-2" }]);
+  expect(score).toMatchObject({ objectivePoints: 5, unusedStationPoints: 0, routePoints: 0, longestRouteLength: 0 });
 });
 
 test("invalid piece counts and scoring table entries fail when constructing the board", () => {

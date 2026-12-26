@@ -61,7 +61,7 @@ export function clearOverlays() {
   finalRound.hidePopover();
 }
 
-/** Open the score sheet once all final station decisions have been committed. */
+/** Open the standings when the host publishes the final scores. */
 export function showStandings(v: TableView) {
   if (v.state.phase !== "finished" || !v.state.scores || !v.state.result) return;
   scores.querySelector("#score-sheet")!.innerHTML = scoreSheet(v.state.scores, v.state.result, v);

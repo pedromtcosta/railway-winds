@@ -29,7 +29,9 @@ export function practice(scene: Scene) {
   };
   let config = options;
   if (scene === "endgame") config = {
-    ...options, map: new GameMap(europeMap.routes, {
+    ...options,
+    objectives: [{ endpoints: [{ name: "Dieppe" }, { name: "Paris" }], points: 1 }, ...europeObjectives],
+    map: new GameMap(europeMap.routes, {
       ...europeMap, endgame: { ...europeMap.endgame, startingTrains: 3 },
     })
   };

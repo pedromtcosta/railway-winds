@@ -22,15 +22,13 @@ Open **Profile** in the header to set your display name. This browser remembers 
 
 Click **Discard pile** at the foot of the market to inspect discarded train cards, newest first. Any seat can inspect the pile between turns.
 
-Use **−** and **+** on a selected train card to adjust its quantity. Construction requires the exact payment shown. Selecting a connected ticket traces your tracks between its cities. If several paths qualify, the map follows the one with the fewest tracks. Confirmed station loans count when viewing the final board.
+Use **−** and **+** on a selected train card to adjust its quantity. Construction requires the exact payment shown. Selecting a connected ticket traces your tracks between its cities. If several paths qualify, the map follows the one with the fewest tracks. Automatically selected station loans count when viewing the final board.
 
 A tunnel claim reveals the available train cards one at a time. Each matching card adds one to the cost. The claimant can select extra cards and pay, or decline and end the turn. **Review tunnel payment** reopens a pending decision.
 
 The **In play** banner shows the active player’s name, color, and remaining trains on every screen. When anyone builds a connection, the map highlights the claimed track and both cities. A notice names the builder and the route. Everyone with sound enabled hears construction, followed by a separate whistle for the player whose turn begins. **Sound on/off** controls both cues. A three-second notice announces the final round.
 
-At the end of the game, click a highlighted opponent’s connection beside your station to borrow it. If you have stations at both ends, click the station you want to use. You can change or skip a loan before choosing **Confirm station choices**.
-
-After station choices are settled, **Final standings** opens over the board. Expand a player to inspect their score and tickets. **View final standings** reopens the results.
+After the last turn, **Final standings** opens over the board. For each player, the game chooses the combination of opposing tracks at their stations that gives them the highest ticket score. A station uses at most one track, and that track counts for every ticket it helps complete. Expand a player to see their score, tickets, and borrowed tracks. **View final standings** reopens the results.
 
 Keep the local Bun processes running. Refreshing the same tab restores its session, including a reply waiting for the host. To reconnect, the host chooses **Invite** for the same seat and the guest accepts the fresh invitation in the browser profile where they first joined. That browser holds the private reconnect key. If it is lost, the host can choose **Replace invite** to revoke the old access and issue a fresh invitation for the same hand. Ending the hosted game or stopping its Bun process ends the in-memory game.
 
@@ -49,6 +47,6 @@ Turn on **Unlimited cards of all colors** in any playground scenario to give eve
 - **Opening deal** and **Extra objectives** let you exchange, keep and discard tickets.
 - **Locomotive market reset** starts with two visible locomotives. Take a colored card to trigger the redeal. **Discard reshuffle** starts with one blind card above the discards.
 - **Station construction**, **Ferry crossing** and **Parallel tracks** start with a suitable hand and target. **Tunnel surcharge** lets you pay or decline after the reveal. **Unaffordable tunnel** demonstrates losing the turn while retaining the base cards.
-- **Final round & station loan** starts with two final turns on a three-train practice board. Finish both turns to decide whether to borrow the opposing track in Paris and see the score sheet. **Forced pass** gives each seat a blocked turn and then scores the game.
+- **Final round & station loan** starts with two final turns on a three-train practice board. Finish both turns to see the Paris station complete a practice ticket using the opposing track. **Forced pass** gives each seat a blocked turn and then scores the game.
 
 The sound control remembers your choice on this device. Card and construction animations respect the system's reduced-motion preference.

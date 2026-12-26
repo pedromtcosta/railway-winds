@@ -1,4 +1,4 @@
-import { createGame, type Game, type GameOptions, type RouteBuildResult } from "@railway-winds/game-engine";
+import { createGame, type Game, type GameOptions, type RouteBuildResult, type StationChoice } from "@railway-winds/game-engine";
 import { applyAction, isRecord, parseAction } from "./actions";
 
 /** Public tunnel draws are identified by the revision of the original claim, including after resolution. */
@@ -25,13 +25,14 @@ function snapshot(game: Game, playerId: string, revision: number, tunnelReveal?:
     objectiveDeck: pile(game.objectiveDeck), trainCardPicksRemaining: game.trainCardPicksRemaining,
     finalTurnsRemaining: game.finalTurnsRemaining, canPass: game.canPass(playerId),
     pendingUnderground: game.pendingUnderground?.playerId === playerId ? game.pendingUnderground : undefined,
-    pendingStationPlayers: game.pendingStationPlayers, stationOptions: game.stationRouteOptions(playerId),
+    // Older guests require these fields on every snapshot. Current hosts score in the final move.
+    pendingStationPlayers: [] as string[], stationOptions: [] as StationChoice[],
     scores: game.scores, result: game.result,
   };
 }
 
 /** Personalized state after the given host revision. */
-export type PlayerState = ReturnType<typeof snapshot>;
+export type PlayerState = Omit<ReturnType<typeof snapshot>, "phase"> & { phase: Game["phase"] | "scoring" };
 /** Static board data sent once on each connection. */
 export type Board = Pick<Game["map"], "routes" | "stationRules" | "endgame" | "visibleTrainCardCount" | "locomotiveResetCount" | "longObjectivePoints" | "maxPlayers">;
 /** The host revision at which a move was applied and the result of a route attempt, when applicable. */

@@ -2,7 +2,7 @@ import type { ObjectiveCard } from "./game";
 import type { GameMap, Route, RouteId } from "./game-map";
 import type { RouteClaim } from "./route-claim";
 
-/** The single opposing track a player elects to use from a built station. */
+/** A built station and the opposing track it borrows for ticket scoring. */
 export interface StationChoice {
   /** City occupied by the player's station. */
   readonly cityName: string;
@@ -16,10 +16,8 @@ export interface ScoringPlayer {
   readonly playerId: string;
   /** All tickets kept by this player. */
   readonly objectives: readonly ObjectiveCard[];
-  /** Number of station pieces placed on the board. */
-  readonly stationsBuilt: number;
-  /** Confirmed loans from this player's stations. */
-  readonly stationChoices: readonly StationChoice[];
+  /** Cities where this player built a station, in placement order. */
+  readonly stationCities: readonly string[];
 }
 
 /** How one kept ticket contributes to its owner's final score. */
@@ -32,7 +30,7 @@ export interface ScoredObjective {
   readonly points: number;
 }
 
-/** Point breakdown for one seat after all station choices have been confirmed. */
+/** Point breakdown for one seat after the last turn. */
 export interface PlayerScore {
   /** Owner of this score. */
   readonly playerId: string;
@@ -172,22 +170,77 @@ export function longestRouteLength(routes: readonly Route[]): number {
   return best;
 }
 
-/** Score the final board with confirmed station choices and divide the longest-route award once. */
+/** Score all kept tickets using one shared network of owned and borrowed tracks. */
+function scoreTickets(objectives: readonly ObjectiveCard[], tracks: readonly Route[]) {
+  const groups = components(network(tracks));
+  const tickets = objectives.map(objective => {
+    const [a, b] = objective.endpoints;
+    const completed = a.name === b.name || groups.some(group => group.has(a.name) && group.has(b.name));
+    return Object.freeze({ objective, completed, points: completed ? objective.points : -objective.points });
+  });
+  return {
+    tickets, points: tickets.reduce((sum, ticket) => sum + ticket.points, 0),
+    completed: tickets.filter(ticket => ticket.completed).length,
+  };
+}
+
+/**
+ * Choose one joint assignment for the hand. Ties favor more completed tickets, fewer loans, then placement and claim order.
+ * @param maxWork - Optional search budget for callers evaluating a board received from a peer.
+ */
+export function scoreStationTickets(player: ScoringPlayer, claims: readonly RouteClaim[], maxWork = Infinity) {
+  const owned = claims.filter(claim => claim.playerId === player.playerId).map(claim => claim.route);
+  const opposing = network(claims.filter(claim => claim.playerId !== player.playerId).map(claim => claim.route));
+  const stations = player.stationCities.filter(city => opposing.has(city));
+  const borrowed: Route[] = [];
+  const choices: StationChoice[] = [];
+  let best = scoreTickets(player.objectives, owned);
+  let bestChoices: StationChoice[] = [];
+
+  // The host scores its own board without a limit. Guests answering older hosts can bound remote work.
+  const workPerAssignment = 1 + claims.length + player.objectives.length;
+  let remainingWork = maxWork;
+  /** Each station can skip or borrow one incident track. Evaluate even combinations with no single useful loan. */
+  function visit(index: number): void {
+    remainingWork -= workPerAssignment;
+    if (remainingWork < 0) throw new Error("Station scoring exceeds the work limit.");
+    if (index === stations.length) {
+      if (!choices.length) return;
+      const candidate = scoreTickets(player.objectives, [...owned, ...borrowed]);
+      const improvement = candidate.points - best.points || candidate.completed - best.completed || bestChoices.length - choices.length;
+      if (improvement > 0) {
+        best = candidate;
+        bestChoices = [...choices];
+      }
+      return;
+    }
+    const cityName = stations[index];
+    for (const { route } of opposing.get(cityName)!) {
+      if (borrowed.includes(route)) continue;
+      borrowed.push(route);
+      choices.push({ cityName, routeId: route.id });
+      visit(index + 1);
+      choices.pop();
+      borrowed.pop();
+    }
+    visit(index + 1);
+  }
+
+  if (best.completed < player.objectives.length) visit(0);
+  return {
+    objectives: Object.freeze(best.tickets), objectivePoints: best.points,
+    stationChoices: Object.freeze(bestChoices.map(choice => Object.freeze(choice))),
+  };
+}
+
+/** Score the final board using the best station assignments and divide the longest-route award once. */
 export function scoreGame(map: GameMap, claims: readonly RouteClaim[], players: readonly ScoringPlayer[]): readonly PlayerScore[] {
-  const claimedTracks = new Map(claims.map(({ route }) => [route.id, route]));
-  const scores = players.map(({ playerId, objectives, stationsBuilt, stationChoices }) => {
+  const scores = players.map(player => {
+    const { playerId, stationCities } = player;
     const owned = claims.filter(claim => claim.playerId === playerId).map(claim => claim.route);
-    const borrowed = stationChoices.map(choice => claimedTracks.get(choice.routeId)!);
-    const groups = components(network([...owned, ...borrowed]));
-    const tickets = objectives.map(objective => {
-      const [a, b] = objective.endpoints;
-      const completed = a.name === b.name || groups.some(group => group.has(a.name) && group.has(b.name));
-      return Object.freeze({ objective, completed, points: completed ? objective.points : -objective.points });
-    });
-    const unusedStations = (map.stationRules?.costs.length ?? 0) - stationsBuilt;
+    const unusedStations = (map.stationRules?.costs.length ?? 0) - stationCities.length;
     return {
-      playerId, objectives: Object.freeze(tickets), stationChoices,
-      objectivePoints: tickets.reduce((sum, ticket) => sum + ticket.points, 0),
+      playerId, ...scoreStationTickets(player, claims),
       routePoints: owned.reduce((sum, route) => sum + (map.endgame.routePoints[route.length] ?? 0), 0),
       longestRouteLength: longestRouteLength(owned),
       unusedStations, unusedStationPoints: unusedStations * map.endgame.unusedStationPoints,

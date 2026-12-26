@@ -15,17 +15,14 @@ export interface Draft {
   manualPayment?: boolean;
   tickets: Set<string>;
   ticketView: TicketView;
-  loans: Map<string, string>;
-  /** Clicked track awaiting a choice between stations at its two endpoints. */
-  loanTrack?: string;
 }
-export const blank = (): Draft => ({ target: "", payment: new Set(), tickets: new Set(), ticketView: freshTicketView(), loans: new Map() });
+export const blank = (): Draft => ({ target: "", payment: new Set(), tickets: new Set(), ticketView: freshTicketView() });
 export const routes = europeMap.routes;
 export const cityNames = [...new Set(routes.flatMap(r => r.endpoints.map(c => c.name)))].sort();
 export const freshTurn = (s: PlayerState) => s.playerId === s.currentPlayerId && s.trainCardPicksRemaining === 2 &&
   !s.hand.offeredObjectives.length && !s.pendingUnderground;
 export const routeFor = (id: string) => routes.find(r => r.id === id);
-const phaseNames = { opening: "Opening deal", turns: "In play", "final-round": "Final round", scoring: "Station choices", finished: "Final scores" } as const;
+const phaseNames = { opening: "Opening deal", turns: "In play", "final-round": "Final round", scoring: "Scoring tickets", finished: "Final scores" } as const;
 const button = (action: string, label: string, off = false, primary = false) =>
   `<button type="button" class="${primary ? "primary" : "action"}" data-do="${action}" ${off ? "disabled" : ""}>${label}</button>`;
 const option = (id: string, label: string, current: string) => `<option value="${esc(id)}" ${id === current ? "selected" : ""}>${esc(label)}</option>`;
@@ -45,23 +42,11 @@ function routeLabel(r: Route) {
   return `${routeName(r)} · ${r.length} ${title(r.color).toLowerCase()}${detail}${r.id.endsWith("#2") ? " · " + t("track 2") : ""}`;
 }
 /** Pending and full-turn decisions share the same personalized state in all modes. */
-function turn(v: TableView, d: Draft) {
+function turn(v: TableView) {
   const s = v.state;
   if (!v.connected) return `<h3>${t("Connection lost")}</h3>${v.manual ? button("guest", t("Paste a fresh invitation")) : button("rejoin", t("Rejoin table"))}`;
   if (s.phase === "finished") return button("standings", t("View final standings"));
-  if (s.phase === "scoring") {
-    if (!s.pendingStationPlayers.includes(s.playerId)) return `<h3>${t("Waiting for station choices")}</h3>`;
-    const cities = [...new Set(s.stationOptions.map(o => o.cityName))];
-    const route = d.loanTrack && routeFor(d.loanTrack);
-    const chooseEnd = route ? `<fieldset class="loan-stations"><legend>${esc(t("Which station should borrow {route}?", { route: routeName(route) }))}</legend>
-      ${s.stationOptions.filter(o => o.routeId === route.id).map(o =>
-        `<button class="action" data-loan-city="${esc(o.cityName)}">${esc(placeName(o.cityName))}</button>`).join(" ")} ${button("cancel-loan-track", t("Cancel"))}</fieldset>` : "";
-    return `<h3>${t("Use your stations")}</h3><p>${t("Click a highlighted connection to borrow it, then confirm your choices.")}</p>${chooseEnd}${cities.map(city =>
-      `<label class="field">${esc(placeName(city))}<select data-loan="${esc(city)}"><option value="">${t("Skip this station")}</option>${s.stationOptions.filter(o => o.cityName === city).map(o => {
-        const owner = s.claimedRoutes.find(claim => claim.routeId === o.routeId)!.playerId;
-        return option(o.routeId, routeName(routeFor(o.routeId)!) + " · " + playerName(owner, v), d.loans.get(city) ?? "");
-      }).join("")}</select></label>`).join("")}${button("loans", t("Confirm station choices"), !!route, true)}`;
-  }
+  if (s.phase === "scoring") return `<h3>${t("Scoring tickets")}</h3>`;
   const active = s.openingPlayerId ?? s.currentPlayerId;
   if (active !== s.playerId) return `<h3>${esc(t("Waiting for {player}", { player: active ? playerName(active, v) : t("the table") }))}</h3><p>${t("You can inspect your tickets and the board.")}</p>`;
   if (s.pendingUnderground) return button("inspect-tunnel", t("Review tunnel payment"), false, true);
@@ -95,7 +80,7 @@ function roster(v: TableView) {
   const active = s.openingPlayerId ?? s.currentPlayerId;
   return `<section class="players"><div class="section-heading"><h3>${t("Players")}</h3>${practice ? `<span>${t("Select to view as")}</span>` : ""}</div>
     ${s.players.map((p, i) => {
-      const moving = p.id === active || s.pendingStationPlayers.includes(p.id);
+      const moving = p.id === active;
       const member = v.mode !== "solo" && v.room?.members.find(m => m.id === p.id);
       const presence = member ? t(member.connected ? "In room" : member.joins ? "Disconnected" : "Waiting to join") : "";
       const row = `<i style="background:${liveries[i]}"></i><span><b>${esc(playerName(p.id, v))}</b>${presence ? `<small class="room-presence">${presence}</small>` : ""}
@@ -139,7 +124,7 @@ function turnBanner(v: TableView) {
 /** Render the sidebar from the signed-in seat, using public counts for the other players. */
 export function desk(v: TableView, d: Draft) {
   const s = v.state;
-  const decision = turn(v, d);
+  const decision = turn(v);
   const practice = v.mode === "playground";
   return `${practice ? `<div class="scenario"><label>${t("Practice scenario")}<select id="scene">${Object.entries(scenes).map(([k, name]) => option(k, t(name), v.scene!)).join("")}</select></label>${button("restart", t("Reset"))}
     <label class="practice-supply"><input type="checkbox" id="unlimited-cards" ${v.unlimitedCards ? "checked" : ""}

@@ -125,30 +125,24 @@ function londonFinalRound(piecesLeft: 0 | 1 | 2 = 1): Game {
   return game;
 }
 
-test.each(["borrow", "decline"])("Ben can %s a ferry built on Ana's final turn to decide his long ticket", decision => {
-  const borrow = decision === "borrow";
+test("Ben automatically borrows the ferry built on Ana's final turn to complete his long ticket", () => {
   const game = londonFinalRound();
-  // Ana's final crossing is the missing link. Ben takes both train picks and then decides whether to use her ferry.
+  // Ana's final crossing is the missing link. Ben receives his score on his second train pick.
   const ferry = claim(game, "Ana", "dieppe--london", "blue", 2);
   expect(ferry.status).toBe("built");
-  expect(() => game.chooseStationRoutes("Ben", [])).toThrow();
+  expect(game.scores).toBeUndefined();
   game.drawTrainCard("Ben");
   expect(game.finalTurnsRemaining).toBe(1);
   game.drawTrainCard("Ben");
-  expect(game.pendingStationPlayers).toEqual(["Ben"]);
-  expect(game.scores).toBeUndefined();
-  const loan = { cityName: "London", routeId: ferry.route.id };
-  expect(game.stationRouteOptions("Ben")).toContainEqual(loan);
-  const choices = borrow ? [loan] : [];
-  game.chooseStationRoutes("Ben", choices);
-  checkFinalScores(game, new Map([["Ben", choices]]));
+  checkFinalScores(game);
+  expect(game.scores![1].stationChoices).toEqual([{ cityName: "London", routeId: ferry.route.id }]);
 
   // Borrowing flips a 21-point ticket, a 42-point swing. Ben owns the same 40-space trail either way.
   const [ana, ben] = game.scores!;
   expect(ben.objectives[0].objective.endpoints.map(city => city.name)).toEqual(["Edinburgh", "Athens"]);
-  expect(ben.objectives.map(ticket => ticket.points)).toEqual([borrow ? 21 : -21, -5]);
+  expect(ben.objectives.map(ticket => ticket.points)).toEqual([21, -5]);
   expect(ben).toMatchObject({ routePoints: 72, longestRouteLength: 40, longestRoutePoints: 20,
-    unusedStationPoints: 8, total: borrow ? 116 : 74 });
+    unusedStationPoints: 8, total: 116 });
   expect(ana).toMatchObject({ routePoints: 19, longestRouteLength: 6, unusedStationPoints: 12, total: -97 });
 });
 
@@ -211,11 +205,11 @@ test.each([
   }
 });
 
-test("one player uses all three stations while both rivals collect the full unused-station bonus", () => {
-  // Ana borrows a track at each station. Ben and Cy each finish with all three pieces still in their supply.
+test("only unbuilt stations earn the bonus when none of the station loans improve a ticket", () => {
+  // Ana built all three stations. Her rivals kept all three pieces in their supply.
   const game = openSeededGame(3, 1);
   playToCompletion(game);
-  expect(game.scores!.map(score => [score.stationChoices.length, score.unusedStationPoints])).toEqual([[3, 0], [0, 12], [0, 12]]);
+  expect(game.scores!.map(score => [score.stationChoices.length, score.unusedStationPoints])).toEqual([[0, 0], [0, 12], [0, 12]]);
 });
 
 test("three players contest parallel tracks, take a replacement, and continue after illegal moves", () => {
@@ -341,8 +335,7 @@ test.each([
   expect(() => game.keepObjectives("Ben", [])).toThrow();
   expect(() => game.drawTrainCard("Ben")).toThrow();
   game.keepObjectives("Ben", [offer[0].id]);
-  expect(game.phase).toBe("scoring");
-  game.chooseStationRoutes("Ben", []);
+  expect(game.phase).toBe("finished");
   checkFinalScores(game);
   expect(game.scores![1].objectives.at(-1)?.objective.id).toBe(offer[0].id);
 });
@@ -355,20 +348,14 @@ test("a one-seat Europe game gives its only player the triggering turn and the l
   expect(game.scores![0].longestRoutePoints).toBe(20);
 });
 
-test.each([
-  { danzig: false, frankfurt: false }, { danzig: true, frankfurt: false },
-  { danzig: false, frankfurt: true }, { danzig: true, frankfurt: true },
-])("Ana's two station choices on one ticket, Danzig = $danzig and Frankfurt = $frankfurt", ({ danzig, frankfurt }) => {
-  // Replay the same four-seat game. Ana needs both opposing links to complete Brest–Petrograd.
+test("two station loans work together to complete a long ticket on the Europe board", () => {
+  // Ana needs both opposing links to complete Brest–Petrograd.
   const game = openSeededGame(4, 122);
-  playToCompletion(game, (player, choice) => player !== "Ana" ||
-    (choice.cityName === "Danzig" && danzig) || (choice.cityName === "Frankfurt" && frankfurt));
+  playToCompletion(game);
   const ana = game.scores!.find(score => score.playerId === "Ana")!;
   const ticket = ana.objectives.find(({ objective }) => objective.endpoints.map(city => city.name).join("/") === "Brest/Petrograd");
-  expect(ticket?.points).toBe(danzig && frankfurt ? 20 : -20);
-  expect(ana.stationChoices.map(choice => choice.cityName)).toEqual([
-    ...(danzig ? ["Danzig"] : []), ...(frankfurt ? ["Frankfurt"] : []),
-  ]);
+  expect(ticket?.points).toBe(20);
+  expect(ana.stationChoices.map(choice => choice.cityName).sort()).toEqual(["Danzig", "Frankfurt"]);
   expect(ana.unusedStationPoints).toBe(4);
 });
 
