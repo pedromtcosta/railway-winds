@@ -12,6 +12,7 @@ import { objectiveOverlay } from "../src/objective-overlay";
 import { scoreSheet } from "../src/score-sheet";
 import { europeTracks } from "../src/tracks";
 import { pickStationTrack, stationOptions } from "../src/station-loans";
+import { arrivals } from "../src/room-notices";
 import type { TableView } from "../src/session-types";
 
 /** Drive the same JSON API as the browser, preserving a distinct seat token and revision for each tab. */
@@ -419,6 +420,25 @@ test("a shared station track needs an endpoint, and only eligible lanes can chan
   expect(stationOptions(tab.view)).toEqual([]);
 });
 
+test("a solo profile edit or reset keeps the same seat, objectives and revision", async () => {
+  const tab = browser();
+  await tab.open({ mode: "solo", displayName: "Renée" });
+  const opening = tab.view.state;
+  try {
+    expect(desk(tab.view, blank())).toContain("Renée");
+    // A name from a profile stays literal in the desk markup, including user-typed angle brackets.
+    expect((await tab.request("profile", { displayName: "  <Ari>  " })).status).toBe(200);
+    await tab.refresh();
+    expect(desk(tab.view, blank())).toContain("&lt;Ari&gt;");
+    expect(tab.view.state).toEqual(opening);
+    expect((await tab.request("profile", { displayName: "one\ntwo" })).status).toBe(400);
+    expect((await tab.request("profile", { displayName: "" })).status).toBe(200);
+    await tab.refresh();
+    expect(tab.view.room!.members[0]).toMatchObject({ id: "You", displayName: "" });
+    expect(tab.view.state).toEqual(opening);
+  } finally { await tab.close(); }
+});
+
 test("hosting reserves a private invitation for every guest in seating order", async () => {
   const relay = localRelay(), tab = browser();
   try {
@@ -454,13 +474,29 @@ test("host and guest browsers join the same table, see private hands, and share 
   // Only signaling uses the local relay. The guest's actions travel over the real peer data channel.
   const relay = localRelay(), api = tableApi(), host = browser(api), guest = browser(api);
   try {
-    await host.open({ mode: "host", playerCount: 2, relayUrl: relay.url });
+    await host.open({ mode: "host", playerCount: 2, relayUrl: relay.url, displayName: "Morgan" });
+    const waiting = host.view;
+    expect(desk(waiting, blank())).toContain("Waiting to join");
     expect(host.view.state.playerId).toBe("#1");
     expect(host.view.state.openingPlayerId).toBe("#1");
     expect(host.view.invites!.map(([player]) => player)).toEqual(["#2"]);
     const invite: SeatInvite = host.view.invites![0][1];
     expect(invite.relayUrl).toBe(relay.url);
-    await guest.open({ mode: "guest", invite });
+    await guest.open({ mode: "guest", invite, displayName: "Éli & Co" });
+    await host.refresh();
+    const joined = host.view;
+    expect(arrivals(joined, waiting).map(m => m.displayName)).toEqual(["Éli & Co"]);
+    expect(arrivals(joined, joined)).toEqual([]);
+    expect(arrivals(guest.view)).toEqual([]);
+    expect(desk(joined, blank())).toContain("Éli &amp; Co");
+    // Even if a guest supplies another ID, its edit is bound to its own session. A rename is not a join.
+    expect((await guest.request("profile", { playerId: "#1", displayName: "Morgan" })).status).toBe(200);
+    await host.refresh();
+    expect(host.view.room!.members.map(m => m.displayName)).toEqual(["Morgan", "Morgan"]);
+    expect(desk(host.view, blank())).toContain("Morgan (#2)");
+    expect(arrivals(host.view, joined)).toEqual([]);
+    expect((await guest.request("profile", { displayName: "x".repeat(33) })).status).toBe(400);
+    expect((await guest.request("profile", { displayName: "" })).status).toBe(200);
     expect((await guest.request("seat", { playerId: "#1" })).status).toBe(403);
     expect((await host.request("seat", { playerId: "#2" })).status).toBe(403);
     expect(guest.view.invites).toBeUndefined();

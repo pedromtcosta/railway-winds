@@ -1,10 +1,11 @@
 import { count, formatNumber, placeName, playerName, t, tiedNames } from "./i18n";
+import type { TableView } from "./session-types";
 import { standings, type GameResult, type PlayerScore } from "@railway-winds/game-engine/scoring";
 import { esc } from "./cards";
 
 /** Render the published standings and each seat's signed score breakdown. */
-export function scoreSheet(scores: readonly PlayerScore[], result: GameResult, mode?: string) {
-  const name = (id: string) => playerName(id, mode);
+export function scoreSheet(scores: readonly PlayerScore[], result: GameResult, table?: TableView) {
+  const name = (id: string) => playerName(id, table);
   const headline = result.status === "draw" ? t("Draw between {players}", { players: tiedNames(result.playerIds.map(name)) }) :
     t("{player} wins", { player: name(result.playerIds[0]) });
   return `<p class="score-headline">${esc(headline)}</p>` + standings(scores).map(({ score, completed, rank }) =>

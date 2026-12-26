@@ -1,4 +1,5 @@
 import { playerName, t } from "./i18n";
+import type { TableView } from "./session-types";
 import type { PlayerState } from "@railway-winds/connection";
 import { esc, liveries } from "./cards";
 
@@ -60,13 +61,17 @@ function whistle() {
   }
 }
 /** Draw carriages onto the original spaces, and a station house at each occupied city. */
-export function paintPieces(state?: PlayerState, previous?: PlayerState, mode?: string) {
+export function paintPieces(view?: TableView, previous?: PlayerState) {
+  const state = view?.state;
   const owners = new Map(state?.claimedRoutes.map(c => [c.routeId, c.playerId]));
   const color = (owner: string) => liveries[state!.players.findIndex(p => p.id === owner)];
   let built = false;
   svg.querySelectorAll<SVGGElement>("[data-route]").forEach(g => {
     const owner = owners.get(g.dataset.route!);
-    if (owner === g.dataset.owner) return;
+    if (owner === g.dataset.owner) {
+      if (owner) for (const title of g.querySelectorAll(".carriage title")) title.textContent = playerName(owner, view);
+      return;
+    }
     g.querySelectorAll(".carriage").forEach(el => el.remove());
     if (!owner) {
       delete g.dataset.owner;
@@ -78,7 +83,7 @@ export function paintPieces(state?: PlayerState, previous?: PlayerState, mode?: 
       const carriage = document.createElementNS(ns, "g");
       carriage.setAttribute("class", "carriage" + (fresh ? " arrive" : ""));
       carriage.style.setProperty("--delay", index * 85 + "ms");
-      carriage.innerHTML = `<title>${esc(playerName(owner, mode))}</title><g transform="scale(1.15)"><rect x="-10" y="-4.3" width="20" height="8.6" rx="2" fill="${color(owner)}" stroke="#35423a" stroke-width="1"/>
+      carriage.innerHTML = `<title>${esc(playerName(owner, view))}</title><g transform="scale(1.15)"><rect x="-10" y="-4.3" width="20" height="8.6" rx="2" fill="${color(owner)}" stroke="#35423a" stroke-width="1"/>
         <path d="M-6 -1h3m2 0h3m2 0h3" stroke="#fff9e7" stroke-width="2.2"/><path d="M-7 4.5h3m8 0h3" stroke="#364139" stroke-width="2"/></g>`;
       space.append(carriage);
     });
@@ -103,7 +108,11 @@ export function paintPieces(state?: PlayerState, previous?: PlayerState, mode?: 
   const stations = new Map(state?.stations.map(s => [s.city.name, s.playerId]));
   svg.querySelectorAll<SVGGElement>("[data-city]").forEach(g => {
     const owner = stations.get(g.dataset.city!);
-    if (g.dataset.owner === owner) return;
+    if (g.dataset.owner === owner) {
+      const title = g.querySelector(".station-house title");
+      if (owner && title) title.textContent = t("{owner} station", { owner: playerName(owner, view) });
+      return;
+    }
     g.querySelector(".station-house")?.remove();
     if (!owner) {
       delete g.dataset.owner;
@@ -115,7 +124,7 @@ export function paintPieces(state?: PlayerState, previous?: PlayerState, mode?: 
     const group = document.createElementNS(ns, "g");
     group.setAttribute("class", "station-house");
     group.setAttribute("transform", `translate(${c.getAttribute("cx")} ${c.getAttribute("cy")}) scale(1.25)`);
-    group.innerHTML = `<title>${esc(t("{owner} station", { owner: playerName(owner, mode) }))}</title><g class="${fresh ? "arrive" : ""}"><path d="M-6 0 0-6 6 0v5H-6Z" fill="${color(owner)}" stroke="#fff6dc" stroke-width="1.2"/><path d="M-1.3 5V1h2.6v4" fill="#34483f"/></g>`;
+    group.innerHTML = `<title>${esc(t("{owner} station", { owner: playerName(owner, view) }))}</title><g class="${fresh ? "arrive" : ""}"><path d="M-6 0 0-6 6 0v5H-6Z" fill="${color(owner)}" stroke="#fff6dc" stroke-width="1.2"/><path d="M-1.3 5V1h2.6v4" fill="#34483f"/></g>`;
     g.append(group);
   });
   if (built) whistle();

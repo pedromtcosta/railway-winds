@@ -11,11 +11,14 @@ Open [the game table](http://127.0.0.1:3000/) for a solo game or a private multi
 
 Use the language selector in the header to switch between **English** and **Português (Brasil)** during play. Each browser remembers its own choice.
 
+Open **Profile** in the header to set your display name. This browser remembers it across games. Saving during a connected game updates how other players see your seat. Clear the name to use the seat label again.
+
 ## Play with friends
 
 1. Choose **Host a table** and select the number of players, including yourself (2–5). Keep the preselected Primal relay, select nos.lol, or choose **Custom relay…** and enter a WebSocket address. For a custom relay, look for one that allows public reads and writes for ephemeral events of kind `21178`. [Browse relays on nostr.watch](https://nostr.watch/).
 2. You play seat **#1**. Copy the private invitation for **#2** and send it to the friend who plays next. Repeat for each remaining seat. Each invitation includes the selected relay address.
 3. Each guest opens their own local game table, chooses **Join with an invite**, and pastes their invitation. The relay handles signaling and the existing WebRTC connection carries game actions.
+   Everyone already at the table sees a notice when a guest joins or reconnects. The player list shows who is in the room and which seats are still waiting.
 4. Choose opening objectives in seat order. Draw cards from the market on the left. To build, select a track or city on the map or in **Map selection**, adjust the suggested payment using your cards below the board, then choose **Build connection** or **Build station** on the right. Each hand card shows how many you own and how many you have selected.
 
 Click **Discard pile** at the foot of the market to inspect discarded train cards, newest first. Any seat can inspect the pile between turns.

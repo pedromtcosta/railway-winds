@@ -3,7 +3,10 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "exports": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./room": "./src/room.ts"
+  },
   "dependencies": {
     "@railway-winds/game-engine": "workspace:*",
     "nostr-tools": "2.27.0",

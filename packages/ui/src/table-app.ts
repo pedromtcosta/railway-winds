@@ -1,5 +1,6 @@
 import { count, localizeError, placeName, playerName, t } from "./i18n";
 import type { GameAction, Receipt } from "@railway-winds/connection";
+import { profileName } from "@railway-winds/connection/room";
 import type { TrainCard } from "@railway-winds/game-engine";
 import { available, esc, routeName, suggest, suitOf, suits, title, trainArt } from "./cards";
 import { blank, desk, freshTurn, hand, lobby, routeFor, routes, stationCost, type Draft } from "./desk";
@@ -7,8 +8,9 @@ import { highlightedTickets, offerFor } from "./ticket-hand";
 import { market, discardContents } from "./card-display";
 import { hostPlayerCounts, publicRelays } from "./hosting";
 import { paintObjectives } from "./objective-overlay";
+import { announceArrivals, clearArrivals, labelArrivals } from "./room-notices";
 import { flyCard, paintPieces, signalTurn, soundControl } from "./table-motion";
-import { clearOverlays, extraPayment, inspectTunnel, showStandings, tunnelError, updateOverlays } from "./table-overlays";
+import { clearOverlays, extraPayment, inspectTunnel, refreshOverlayNames, showStandings, tunnelError, updateOverlays } from "./table-overlays";
 import { turnCue } from "./turn-events";
 import { paintStationLoans, pickStationTrack } from "./station-loans";
 import type { TableView } from "./session-types";
@@ -22,6 +24,7 @@ const notice = document.querySelector<HTMLElement>("#notice")!, board = document
 const dialog = document.querySelector<HTMLDialogElement>("#setup")!, form = document.querySelector<HTMLFormElement>("#setup-form")!;
 const training = location.pathname === "/playground", storage = "railway-session-" + (training ? "practice" : "game");
 let key = sessionStorage.getItem(storage) ?? "";
+const profileKey = "railway-display-name";
 let view: TableView | undefined;
 let draft = blank();
 const practiceDrafts = new Map<string, { revision: number; draft: Draft }>();
@@ -54,9 +57,10 @@ async function request<T>(path: string, body?: unknown, token = key): Promise<T>
 /** Restore game pieces, selections and the current notice after relabeling the board. */
 export function refreshTableLanguage() {
   soundControl();
-  paintPieces(view?.state, undefined, view?.mode);
+  paintPieces(view);
   render();
   notice.textContent = noticeText();
+  labelArrivals();
 }
 
 /** Paint the current private draft without submitting a move. */
@@ -99,8 +103,16 @@ function selectBuild(task: "route" | "station", target: string) {
 function update(next: TableView, previous?: TableView, restored?: Draft) {
   const s = next.state;
   const sameSeat = previous?.state.playerId === s.playerId;
+  announceArrivals(next, previous);
   const local = restored ?? (sameSeat ? draft : undefined);
   view = next;
+  if (sameSeat && !restored && previous.state.revision === s.revision && previous.connected === next.connected) {
+    // A name or presence change can arrive while a player is choosing payment cards.
+    panel.innerHTML = desk(next, draft);
+    paintPieces(next);
+    refreshOverlayNames(next);
+    return;
+  }
   draft = restored ?? blank();
   if (local) {
     draft.ticketView = local.ticketView;
@@ -112,7 +124,7 @@ function update(next: TableView, previous?: TableView, restored?: Draft) {
     }
   }
   if (sameSeat && !previous.state.hand.offeredObjectives.length && s.hand.offeredObjectives.length) draft.ticketView.open = false;
-  paintPieces(s, previous?.state, next.mode);
+  paintPieces(next, previous?.state);
   render();
   updateOverlays(next, previous);
   signalTurn(turnCue(next), !previous);
@@ -150,6 +162,7 @@ async function switchSeat(playerId: string) {
 /** Remove this tab’s local reference after leaving or losing its session. */
 function forget() {
   clearOverlays();
+  clearArrivals();
   signalTurn(undefined, true);
   key = "";
   view = undefined;
@@ -162,7 +175,7 @@ function forget() {
 /** Create the new session before releasing an existing practice table. */
 async function open(input: Record<string, unknown>) {
   const old = key;
-  const result = await request<{ key: string; view: TableView; }>("open", input);
+  const result = await request<{ key: string; view: TableView; }>("open", { ...input, displayName: localStorage.getItem(profileKey) ?? "" });
   key = result.key;
   sessionStorage.setItem(storage, key);
   practiceDrafts.clear();
@@ -179,6 +192,7 @@ async function open(input: Record<string, unknown>) {
   if (scene === "ferry") selectBuild("route", "dieppe--london");
   if (scene === "market") tell(() => t("Take a colored card to trigger a three-locomotive market reset."));
   if (scene === "endgame") tell(() => t("Play the two final turns, then decide which track to borrow at Paris."));
+  if (view?.mode === "guest") tell(() => t("You joined the room."));
   if (view?.mode === "host") {
     tell(() => t("Your table is open. Copy each private invitation below."));
   }
@@ -211,7 +225,7 @@ async function play(action: GameAction, source?: HTMLElement) {
       if (tickets) return t("Choose which objectives to keep.");
       const drawn = !card ? t("a train card") : card.type === "locomotive" ? t("a locomotive") :
         t("a {suit} train card", { suit: title(card.color).toLowerCase() });
-      const move = t("{player} drew {card}.", { player: playerName(before.state.playerId, before.mode), card: drawn });
+      const move = t("{player} drew {card}.", { player: playerName(before.state.playerId, before), card: drawn });
       return recycled ? t("Discards reshuffled.") + " " + move : move;
     });
   } else if (action.type === "buildStation") tell(() => t("Station built in {city}.", { city: placeName(action.cityName) }));
@@ -246,8 +260,18 @@ async function run(work: () => Promise<void>) {
   }
 }
 /** Ask for the seats and relay, a private invitation, or confirmation before closing a table. */
-function showSetup(mode: "host" | "guest" | "leave") {
+function showSetup(mode: "host" | "guest" | "leave" | "profile") {
   form.dataset.mode = mode;
+  if (mode === "profile") {
+    form.innerHTML = `<h2 id="setup-heading">${t("Profile")}</h2>
+      <label class="field">${t("Display name")}<input name="displayName" autocomplete="nickname" maxlength="32" aria-describedby="profile-hint"></label>
+      <p id="profile-hint">${t("Your name is saved in this browser. Leave it blank to use your seat label.")}</p>
+      <p role="alert"></p><div class="action-row"><button class="primary" type="submit">${t("Save profile")}</button>
+      <button class="action" type="button" data-do="cancel">${t("Cancel")}</button></div>`;
+    form.querySelector("input")!.value = localStorage.getItem(profileKey) ?? "";
+    dialog.showModal();
+    return;
+  }
   const fields = mode === "host" ? `<label class="field">${t("Players, including you")}<select name="playerCount">
       ${hostPlayerCounts.map(n => `<option>${n}</option>`).join("")}</select></label>
     <p>${t("You take seat #1. Send one private invitation to each friend in turn order.")}</p>
@@ -259,7 +283,7 @@ function showSetup(mode: "host" | "guest" | "leave") {
     mode === "guest" ? `<label class="field">${t("Private seat invitation")}<textarea name="invite" required rows="5" placeholder="${t("Paste the invitation from your host")}"></textarea></label>` :
       `<p>${view?.mode === "host" ? t("Ending this game disconnects the invited players.") : t("This closes the table on this machine.")}</p>`;
   const label = t(mode === "host" ? "Host a table" : mode === "guest" ? "Join a table" : view?.mode === "host" ? "End hosted game" : "Leave table");
-  form.innerHTML = `<h2>${label}</h2>${fields}<p role="alert"></p><div class="action-row"><button class="primary" type="submit">${label}</button><button type="button" class="action" data-do="cancel">${t("Cancel")}</button></div>`;
+  form.innerHTML = `<h2 id="setup-heading">${label}</h2>${fields}<p role="alert"></p><div class="action-row"><button class="primary" type="submit">${label}</button><button type="button" class="action" data-do="cancel">${t("Cancel")}</button></div>`;
   dialog.showModal();
 }
 form.addEventListener("change", event => {
@@ -285,6 +309,23 @@ form.onsubmit = e => {
   e.preventDefault();
   void run(async () => {
     const data = new FormData(form), mode = form.dataset.mode;
+    if (mode === "profile") {
+      const name = profileName(data.get("displayName"));
+      localStorage.setItem(profileKey, name);
+      if (view?.room && view.connected) {
+        try {
+          const next = await request<TableView>("profile", { displayName: name });
+          update(next, view);
+        } catch {
+          dialog.close();
+          tell(() => t("Profile saved in this browser. Rejoin the table to share the change."), true);
+          return;
+        }
+      }
+      dialog.close();
+      tell(() => t("Profile saved."));
+      return;
+    }
     const feedback = form.querySelector<HTMLElement>("[role=alert]")!;
     if (mode !== "leave") feedback.textContent = t("Connecting to the signaling relay…");
     if (mode === "leave") {
@@ -314,7 +355,7 @@ async function command(name: string, el: HTMLElement) {
     await open({ mode: "solo" });
     return;
   }
-  if (name === "host" || name === "guest" || name === "leave") {
+  if (name === "host" || name === "guest" || name === "leave" || name === "profile") {
     showSetup(name);
     return;
   }
@@ -342,10 +383,10 @@ async function command(name: string, el: HTMLElement) {
       const value = JSON.stringify(invite[1]);
       try {
         await navigator.clipboard.writeText(value);
-        tell(() => t("Private invitation copied for {player}.", { player: invite[0] }));
+        tell(() => t("Private invitation copied for {player}.", { player: playerName(invite[0], view) }));
       }
       catch {
-        form.innerHTML = `<h2>${t("Copy private invitation")}</h2><textarea readonly rows="5"></textarea><button class="action" type="button" data-do="cancel">${t("Done")}</button>`;
+        form.innerHTML = `<h2 id="setup-heading">${t("Copy private invitation")}</h2><textarea readonly rows="5"></textarea><button class="action" type="button" data-do="cancel">${t("Done")}</button>`;
         form.querySelector("textarea")!.value = value;
         dialog.showModal();
         form.querySelector("textarea")!.select();
@@ -486,7 +527,9 @@ export async function startTable() {
     const token = key;
     try {
       const next = await request<TableView>("state", undefined, token);
-      if (!busy && token === key && view && (next.state.revision > view.state.revision || next.connected !== view.connected)) {
+      if (!busy && token === key && view && next.state.revision >= view.state.revision &&
+        (next.room?.revision ?? 0) >= (view.room?.revision ?? 0) &&
+        (next.state.revision > view.state.revision || next.room?.revision !== view.room?.revision || next.connected !== view.connected)) {
         update(next, view);
       }
     } catch (error) {

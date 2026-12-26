@@ -4,6 +4,7 @@ import { isRecord, type GameAction } from "./actions";
 import { channelLabel, connectTimeout, createPeer, reason, send, type PeerOptions } from "./peer";
 import { identity, openMailbox, type SeatInvite, type Signal } from "./signaling";
 import { Table } from "./table";
+import { profileName, type RoomState } from "./room";
 
 /** Start a game in seating order and listen for offers from its invited seats. */
 export async function hostGame(options: {
@@ -11,6 +12,8 @@ export async function hostGame(options: {
   players: readonly string[];
   /** Seat controlled on this machine. */
   hostId: string;
+  /** Host's public display name, independent of their seat ID. */
+  displayName?: string;
   /** Signaling relay reachable by all seats. */
   relayUrl: string;
   /** Map, decks and shuffle used by the authoritative engine. */
@@ -21,6 +24,10 @@ export async function hostGame(options: {
   const { players, hostId, relayUrl } = options;
   if (!players.includes(hostId)) throw new Error("The host needs a seat at the table.");
   const table = new Table(players, options.gameOptions);
+  const room: RoomState = { revision: 0, members: players.map(id => ({
+    id, displayName: id === hostId ? profileName(options.displayName ?? "") : "",
+    connected: id === hostId, joins: id === hostId ? 1 : 0,
+  })) };
   const host = identity();
   const invites = new Map<string, SeatInvite>();
   const seats = new Map<string, string>();
@@ -36,6 +43,26 @@ export async function hostGame(options: {
   const links = new Set<Link>();
   const updates = new EventTarget();
   let closed = false;
+
+  /** Deliver arrivals, departures and profile changes even between game moves. */
+  function publishRoom(welcomed?: string) {
+    if (closed) return;
+    room.revision++;
+    for (const [id, { peer, channel }] of active) {
+      if (id === welcomed) continue;
+      try { send(channel, { type: "room", room }); } catch { void peer.close(); }
+    }
+    updates.dispatchEvent(new Event("change"));
+  }
+
+  /** Edit only the identity bound to the calling seat. */
+  function rename(player: string, value: unknown) {
+    const member = room.members.find(m => m.id === player)!;
+    const name = profileName(value);
+    if (member.displayName === name) return;
+    member.displayName = name;
+    publishRoom();
+  }
 
   /** Push a fresh private snapshot to each connected guest after a successful change. */
   function broadcast() {
@@ -61,6 +88,11 @@ export async function hostGame(options: {
   async function accept(sender: string, offer: Signal) {
     const player = seats.get(sender);
     if (closed || player === undefined || offer.type !== "offer") return;
+    const member = room.members.find(m => m.id === player)!;
+    let name: string | undefined;
+    if (offer.displayName !== undefined) {
+      try { name = profileName(offer.displayName); } catch { return; }
+    }
     const peer = createPeer(options.peerOptions);
     links.add(peer);
     const previous = pending.get(player);
@@ -73,7 +105,11 @@ export async function hostGame(options: {
       clearTimeout(timer);
       links.delete(peer);
       if (pending.get(player) === peer) pending.delete(player);
-      if (active.get(player)?.peer === peer) active.delete(player);
+      if (active.get(player)?.peer === peer) {
+        active.delete(player);
+        member.connected = false;
+        publishRoom();
+      }
     });
     peer.onDataChannel.subscribe(channel => {
       if (channel.label !== channelLabel || !channel.ordered || channel.maxRetransmits !== null ||
@@ -84,10 +120,14 @@ export async function hostGame(options: {
         clearTimeout(timer);
         pending.delete(player);
         const old = active.get(player);
+        const arrival = { ...member, displayName: name ?? member.displayName, connected: true, joins: member.joins + (old ? 0 : 1) };
+        const nextRoom = { revision: room.revision + 1, members: room.members.map(m => m === member ? arrival : m) };
+        try { send(channel, { type: "welcome", board: table.board, state: table.state(player), room: nextRoom }); }
+        catch { void peer.close(); return; }
+        Object.assign(member, arrival);
         active.set(player, { peer, channel });
         if (old) void old.peer.close();
-        try { send(channel, { type: "welcome", board: table.board, state: table.state(player) }); }
-        catch { void peer.close(); }
+        publishRoom(player);
       };
       channel.onMessage.subscribe(raw => {
         if (active.get(player)?.channel !== channel || typeof raw !== "string") return;
@@ -97,8 +137,12 @@ export async function hostGame(options: {
           if (raw.length > 16_384) throw new Error("Command too large.");
           const command: unknown = JSON.parse(raw);
           id = isRecord(command) ? command.id : undefined;
-          const receipt = submit(player, command);
-          response = { type: "accepted", id, receipt };
+          if (isRecord(command) && command.type === "profile") {
+            rename(player, command.displayName);
+            response = { type: "accepted", id };
+          } else {
+            response = { type: "accepted", id, receipt: submit(player, command) };
+          }
         } catch (error) {
           response = { type: "rejected", id: typeof id === "string" ? id : null, error: reason(error) };
         }
@@ -123,6 +167,10 @@ export async function hostGame(options: {
   return {
     /** Private invitations indexed by player ID. */
     invites,
+    /** Public roster, including reserved seats that have yet to join. */
+    get room() { return structuredClone(room); },
+    /** Publish the local host's changed profile. */
+    setDisplayName(name: string) { rename(hostId, name); },
     /** Host's own live view. */
     get state() { return table.state(hostId); },
     /** Static board configuration for the host. */

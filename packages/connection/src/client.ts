@@ -2,19 +2,22 @@ import type { GameAction } from "./actions";
 import { isRecord } from "./actions";
 import { channelLabel, connectTimeout, createPeer, reason, send, type PeerOptions } from "./peer";
 import { openMailbox, readSeatKey, type SeatInvite } from "./signaling";
+import { profileName, type RoomState } from "./room";
 import type { Board, PlayerState, Receipt } from "./table";
 
 /** Join or resume an invited seat. Resolves after receiving the host's personalized opening snapshot. */
-export async function joinGame(invite: SeatInvite, peerOptions?: Partial<PeerOptions>) {
+export async function joinGame(invite: SeatInvite, peerOptions?: Partial<PeerOptions>, displayName?: string) {
+  const name = displayName === undefined ? undefined : profileName(displayName);
   const secret = readSeatKey(invite);
   const attempt = crypto.randomUUID();
   const peer = createPeer(peerOptions);
   const channel = peer.createDataChannel(channelLabel, { ordered: true });
   const ready = Promise.withResolvers<void>();
   const updates = new EventTarget();
-  const pending = new Map<string, ReturnType<typeof Promise.withResolvers<Receipt>>>();
+  const pending = new Map<string, ReturnType<typeof Promise.withResolvers<Record<string, unknown>>>>();
   let state: PlayerState;
   let board: Board;
+  let room: RoomState | undefined;
   let closed = false;
 
   /** Reject outstanding requests on disconnect, including a join that never received a welcome. */
@@ -42,7 +45,12 @@ export async function joinGame(invite: SeatInvite, peerOptions?: Partial<PeerOpt
         case "welcome":
           board = message.board as Board;
           state = message.state as PlayerState;
+          room = message.room as RoomState | undefined;
           ready.resolve();
+          break;
+        case "room":
+          room = message.room as RoomState;
+          updates.dispatchEvent(new Event("change"));
           break;
         case "state":
           state = message.state as PlayerState;
@@ -51,7 +59,7 @@ export async function joinGame(invite: SeatInvite, peerOptions?: Partial<PeerOpt
         case "accepted": case "rejected": {
           if (typeof message.id !== "string") return;
           const request = pending.get(message.id);
-          if (message.type === "accepted") request?.resolve(message.receipt as Receipt);
+          if (message.type === "accepted") request?.resolve(message);
           else request?.reject(new Error(String(message.error)));
           break;
         }
@@ -70,7 +78,7 @@ export async function joinGame(invite: SeatInvite, peerOptions?: Partial<PeerOpt
     });
     if (closed) { mailbox.close(); return; }
     await peer.setLocalDescription(await peer.createOffer());
-    if (!closed) await mailbox.send(invite.hostPublicKey, { type: "offer", attempt, sdp: peer.localDescription!.sdp });
+    if (!closed) await mailbox.send(invite.hostPublicKey, { type: "offer", attempt, sdp: peer.localDescription!.sdp, displayName: name });
   };
   try {
     void negotiate().catch(error => ready.reject(error));
@@ -84,32 +92,44 @@ export async function joinGame(invite: SeatInvite, peerOptions?: Partial<PeerOpt
     mailbox?.close();
   }
 
+  /** Await the host's acknowledgment of either a game move or a profile edit. */
+  async function request(id: string, fields: Record<string, unknown>) {
+    if (closed || channel.readyState !== "open") throw new Error("Disconnected from host.");
+    if (pending.has(id)) throw new Error("Command already in flight.");
+    const reply = Promise.withResolvers<Record<string, unknown>>();
+    pending.set(id, reply);
+    const timer = setTimeout(() => reply.reject(new Error("Timed out waiting for host.")), connectTimeout);
+    try {
+      send(channel, { id, ...fields });
+      return await reply.promise;
+    } finally {
+      clearTimeout(timer);
+      pending.delete(id);
+    }
+  }
+
   return {
+    /** Older hosts may omit presence data. */
+    get room() { return structuredClone(room); },
+    /** The host binds this profile to the authenticated data channel. */
+    async setDisplayName(value: string) {
+      await request(crypto.randomUUID(), { type: "profile", displayName: profileName(value) });
+    },
     /** Whether this seat can still exchange moves with its host. */
     get connected() { return !closed && channel.readyState === "open"; },
     /** Last personalized state pushed by the host. */
     get state() { return structuredClone(state); },
     /** Board configuration sent when the channel opened. */
     get board() { return board; },
-    /** Subscribe to new game revisions until the returned unsubscribe function is called. */
+    /** Subscribe to game and room updates until the returned unsubscribe function is called. */
     onChange(listener: () => void) {
       updates.addEventListener("change", listener);
       return () => updates.removeEventListener("change", listener);
     },
     /** Send a move against the observed revision. Reuse the ID to recover its receipt after reconnecting. */
     async play(action: GameAction, id: string = crypto.randomUUID()): Promise<Receipt> {
-      if (closed || channel.readyState !== "open") throw new Error("Disconnected from host.");
-      if (pending.has(id)) throw new Error("Command already in flight.");
-      const request = Promise.withResolvers<Receipt>();
-      pending.set(id, request);
-      const timer = setTimeout(() => request.reject(new Error("Timed out waiting for host.")), connectTimeout);
-      try {
-        send(channel, { id, revision: state.revision, action });
-        return await request.promise;
-      } finally {
-        clearTimeout(timer);
-        pending.delete(id);
-      }
+      const reply = await request(id, { revision: state.revision, action });
+      return reply.receipt as Receipt;
     },
     /** Leave the seat available for reconnection with the same invite. */
     async close() {

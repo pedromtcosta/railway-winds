@@ -35,7 +35,7 @@ export function tunnelDecision(v: TableView, reveal: NonNullable<ReturnType<type
       declined: t("Claim declined. The turn has ended."), unaffordable: t("Too few matching cards. The player keeps their hand and the turn ends.") };
     return `<p>${text[reveal.status]}</p>`;
   }
-  if (!p || !v.connected) return `<p>${esc(t("Waiting for {player} to decide.", { player: playerName(reveal.playerId, v.mode) }))}</p>`;
+  if (!p || !v.connected) return `<p>${esc(t("Waiting for {player} to decide.", { player: playerName(reveal.playerId, v) }))}</p>`;
   const reserved = new Set(p.baseCards.map(c => c.id));
   const eligible = v.state.hand.trainCards.filter(c => !reserved.has(c.id) && (c.type === "locomotive" || suitOf(c) === p.color));
   const choices = [...new Set(eligible.map(suitOf))].map(suit => {

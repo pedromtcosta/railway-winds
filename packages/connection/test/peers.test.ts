@@ -4,13 +4,24 @@ import { localRelay, loopback, waitFor } from "./loopback";
 
 test("two guests use private WebRTC channels, take turns, and resume a draw after reconnecting", async () => {
   const relay = localRelay();
-  const host = await hostGame({ players: ["Ana", "Ben", "Cy"], hostId: "Cy", relayUrl: relay.url, peerOptions: loopback });
+  const host = await hostGame({ players: ["Ana", "Ben", "Cy"], hostId: "Cy", displayName: "Host", relayUrl: relay.url, peerOptions: loopback });
   const guests: Awaited<ReturnType<typeof joinGame>>[] = [];
   try {
-    const ana = await joinGame(host.invites.get("Ana")!, loopback);
+    const ana = await joinGame(host.invites.get("Ana")!, loopback, "  Ana Júlia  ");
     guests.push(ana);
     const ben = await joinGame(host.invites.get("Ben")!, loopback);
     guests.push(ben);
+    // The later guest receives the current roster and the earlier guest hears about the new arrival.
+    await waitFor(() => ana.room?.revision === host.room.revision);
+    expect(ana.room).toEqual(ben.room!);
+    expect(ben.room!.members.map(m => [m.displayName, m.connected, m.joins])).toEqual([
+      ["Ana Júlia", true, 1], ["", true, 1], ["Host", true, 1],
+    ]);
+    await ben.setDisplayName("Ana Júlia");
+    host.setDisplayName("Conductor");
+    await waitFor(() => ana.room?.revision === host.room.revision && ben.room?.revision === host.room.revision);
+    expect(ana.room!.members.map(m => m.displayName)).toEqual(["Ana Júlia", "Ana Júlia", "Conductor"]);
+    expect(host.state.revision).toBe(0);
     // The invitations select different seats. Each guest sees only their own dealt cards.
     expect(ana.state.playerId).toBe("Ana");
     expect(ben.state.playerId).toBe("Ben");
@@ -29,8 +40,11 @@ test("two guests use private WebRTC channels, take turns, and resume a draw afte
     const receipt = await ana.play({ type: "drawTrainCard" }, "first-pick");
     const hand = ana.state.hand;
     await ana.close();
+    await waitFor(() => !host.room.members[0].connected);
     const resumed = await joinGame(host.invites.get("Ana")!, loopback);
     guests.push(resumed);
+    await waitFor(() => ben.room?.revision === host.room.revision);
+    expect(ben.room!.members[0]).toEqual({ id: "Ana", connected: true, joins: 2, displayName: "Ana Júlia" });
     expect(resumed.state.hand).toEqual(hand);
     expect(resumed.state.trainCardPicksRemaining).toBe(1);
     expect(await resumed.play({ type: "drawTrainCard" }, "first-pick")).toEqual(receipt);
@@ -76,6 +90,8 @@ test("rejoining an active seat replaces the old channel and restores a private o
     // Ben reopens his invite before closing the original app. Only his new channel can finish the choice.
     const next = await joinGame(invite, loopback);
     guests.push(next);
+    // Replacing a still-connected channel uses the same seat and does not announce a second arrival.
+    expect(host.room.members[0].joins).toBe(1);
     expect(next.state.hand.offeredObjectives).toEqual(offer);
     expect(host.state.hand.offeredObjectives).toEqual([]);
     const choice: GameAction = { type: "keepObjectives", ids: [offer[0].id] };

@@ -37,8 +37,8 @@ test("Portuguese uses local names, quantities, fractional scores and move feedba
   expect(localizeError("This station costs 2 train card(s).")).toBe("Esta estação custa 2 cartas de trem.");
   expect(localizeError("Player IDs must be unique.")).toContain("nome diferente");
   // A multiplayer seat can even be named after a city, a translation key or a placeholder.
-  expect(playerName("You", "solo")).toBe("Você");
-  expect(playerName("You", "host")).toBe("You");
+  expect(playerName("You", { mode: "solo" })).toBe("Você");
+  expect(playerName("You", { mode: "host" })).toBe("You");
   expect(t("{player} wins", { player: "London {player}" })).toBe("London {player} venceu");
 });
 

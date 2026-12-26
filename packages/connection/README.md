@@ -32,4 +32,6 @@ Both ends can supply `peerOptions.iceServers` for STUN or TURN. The terminal rea
 
 Import `hostGame`, `joinGame`, and `GameAction` from `@railway-winds/connection`. Both seat handles expose `state`, `board`, `onChange(listener)`, `play(action, id?)`, and `close()`. A move carries the revision the guest saw. If another move arrived first, review the updated state before submitting a new decision.
 
+Pass a host's display name in `hostGame({ …, displayName })` or a guest's in `joinGame(invite, peerOptions, displayName)`. The `room` snapshot includes each seat's name, connection status and arrival count. Changes to the room notify `onChange` listeners and leave the game revision intact. Use `setDisplayName(name)` on a seat handle to update its name during play.
+
 Keep the host running for the duration of the game. A guest can join again with the same invite and receive the current hand, remaining picks and pending decisions. For a move whose acknowledgment might be lost, generate a command ID before sending and reuse it with the same action on reconnect. The host returns the original receipt. Closing the host ends the in-memory session.

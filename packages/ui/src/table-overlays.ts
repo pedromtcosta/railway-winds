@@ -64,8 +64,20 @@ export function clearOverlays() {
 /** Open the score sheet once all final station decisions have been committed. */
 export function showStandings(v: TableView) {
   if (v.state.phase !== "finished" || !v.state.scores || !v.state.result) return;
-  scores.querySelector("#score-sheet")!.innerHTML = scoreSheet(v.state.scores, v.state.result, v.mode);
+  scores.querySelector("#score-sheet")!.innerHTML = scoreSheet(v.state.scores, v.state.result, v);
   if (!scores.open) scores.showModal();
+}
+
+/** Refresh names in visible results and spectator decisions while preserving the reader's selections. */
+export function refreshOverlayNames(v: TableView) {
+  if (finishedTable) finishedTable = v;
+  if (scores.open) {
+    const expanded = [...scores.querySelectorAll("details")].map(row => row.open);
+    showStandings(v);
+    scores.querySelectorAll("details").forEach((row, i) => { row.open = expanded[i]; });
+  }
+  const reveal = revealFor(v.state);
+  if (tunnel.open && reveal && !v.state.pendingUnderground) decision.innerHTML = tunnelDecision(v, reveal);
 }
 
 /** Respond to committed state transitions, keeping ordinary renders and duplicate snapshots quiet. */

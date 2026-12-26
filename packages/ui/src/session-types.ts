@@ -1,4 +1,4 @@
-import type { Board, PlayerState, SeatInvite } from "@railway-winds/connection";
+import type { Board, PlayerState, RoomState, SeatInvite } from "@railway-winds/connection";
 import type { Scene } from "./scenes";
 
 export type TableMode = "solo" | "host" | "guest" | "playground";
@@ -8,6 +8,7 @@ export interface TableView {
   scene?: Scene;
   unlimitedCards?: boolean;
   state: PlayerState;
+  room?: RoomState;
   rules: Pick<Board, "stationRules" | "endgame">;
   invites?: [string, SeatInvite][];
   connected: boolean;

@@ -1,3 +1,4 @@
+import type { TableView } from "../session-types";
 import { ptBR } from "./messages";
 import { errors } from "./errors";
 
@@ -45,8 +46,14 @@ export function tiedNames(names: readonly string[]) {
   return language === "pt-BR" ? new Intl.ListFormat("pt-BR").format(names) : names.join(" & ");
 }
 
-/** Only the built-in solo seat has a translated name. Multiplayer names are user input. */
-export function playerName(id: string, mode?: string) { return mode === "solo" && id === "You" ? t("You") : id; }
+/** Use the profile in public labels and retain a seat identifier when two names coincide. */
+export function playerName(id: string, table?: Pick<TableView, "mode" | "room">) {
+  const members = table?.room?.members ?? [];
+  const name = members.find(member => member.id === id)?.displayName;
+  if (!name) return table?.mode === "solo" && id === "You" ? t("You") : id;
+  const shared = members.some(member => member.id !== id && (member.displayName || member.id) === name);
+  return shared ? `${name} (${id})` : name;
+}
 
 const places: Readonly<Record<string, string>> = {
   Edinburgh: "Edimburgo", London: "Londres", Amsterdam: "Amsterdã", Brussels: "Bruxelas", Madrid: "Madri",

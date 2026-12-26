@@ -1,5 +1,6 @@
 /** Player-facing diagnostics received from the local service, the engine or a remote host. */
 export const errors: Readonly<Record<string, string>> = {
+  "Use a single line of up to 32 characters for your name.": "Use uma linha com até 32 caracteres para o seu nome.",
   "Paste the complete JSON invitation from your host.": "Cole o convite JSON completo enviado pelo anfitrião.",
   "Paste a private seat invitation.": "Cole um convite privado para a mesa.",
   "Invalid seat invite.": "O convite para a mesa é inválido.",

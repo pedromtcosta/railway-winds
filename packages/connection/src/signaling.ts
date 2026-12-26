@@ -39,6 +39,8 @@ export interface Signal {
   type: "offer" | "answer";
   /** SDP with gathered ICE candidates. */
   sdp: string;
+  /** Optional guest profile supplied with the offer for this seat. */
+  displayName?: string;
 }
 
 /** Subscribe to signed, encrypted SDP from the other participants, then publish to the same relay. */
@@ -63,7 +65,8 @@ export async function openMailbox(url: string, secret: Uint8Array, authors: stri
         typeof data.attempt !== "string" || data.attempt.length !== 36) return;
       for (const [id, expiry] of seen) if (expiry < now) seen.delete(id);
       seen.set(event.id, event.created_at + lifetimeSeconds);
-      receive(event.pubkey, { type: data.type, sdp: data.sdp, attempt: data.attempt });
+      receive(event.pubkey, { type: data.type, sdp: data.sdp, attempt: data.attempt,
+        displayName: typeof data.displayName === "string" ? data.displayName : undefined });
     },
   });
   try { await ready.promise; } catch (error) { relay.close(); throw error; }

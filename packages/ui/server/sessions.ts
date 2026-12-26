@@ -1,4 +1,4 @@
-import { hostGame, joinGame, Table, type GameAction, type PeerOptions, type Receipt } from "@railway-winds/connection";
+import { hostGame, joinGame, profileName, Table, type GameAction, type PeerOptions, type Receipt } from "@railway-winds/connection";
 import { practice } from "./practice";
 import { hostPlayerCounts, publicRelays } from "../src/hosting";
 import { scenes, type Scene } from "../src/scenes";
@@ -9,6 +9,7 @@ interface Session {
   view(): TableView;
   selectSeat?(playerId: unknown): void;
   setUnlimitedCards?(enabled: boolean): void;
+  setDisplayName?(name: string): void | Promise<void>;
   play(action: GameAction, id: string): Receipt | Promise<Receipt>;
   close(): void | Promise<void>;
 }
@@ -46,6 +47,7 @@ export function tableApi() {
   }
   const sessions = new Map<string, { seat: Session; commands: Map<string, Command>; busy: boolean; }>();
   async function open(input: Record<string, unknown>): Promise<Session> {
+    const displayName = input.displayName === undefined ? undefined : profileName(input.displayName);
     if (input.mode === "solo" || input.mode === "playground") {
       const mode = input.mode;
       const scene = input.scene ?? "free";
@@ -56,16 +58,18 @@ export function tableApi() {
       const board = table.board;
       const first = table.state(name);
       let playerId = first.openingPlayerId ?? first.currentPlayerId ?? name;
+      const room = mode === "solo" ? { revision: 0, members: [{ id: name, displayName: displayName ?? "", connected: true, joins: 1 }] } : undefined;
       return {
         view: () => ({
           mode, scene: mode === "playground" ? scene as Scene : undefined, unlimitedCards: table.unlimitedTrainCards, state: table.state(playerId),
-          rules: { stationRules: board.stationRules, endgame: board.endgame }, connected: true
+          rules: { stationRules: board.stationRules, endgame: board.endgame }, room, connected: true
         }),
         selectSeat: mode === "playground" ? id => {
           if (typeof id !== "string" || !first.players.some(p => p.id === id)) throw new Error("Unknown playground seat.");
           playerId = id;
         } : undefined,
         setUnlimitedCards: mode === "playground" ? enabled => table.setUnlimitedTrainCards(enabled) : undefined,
+        setDisplayName: room ? name => { room.members[0].displayName = name; room.revision++; } : undefined,
         play: (action, id) => table.submit(playerId, { action, id, revision: table.revision }), close() { },
       };
     }
@@ -76,19 +80,20 @@ export function tableApi() {
     if (mode === "host") {
       const players = hostPlayers(input);
       const relayUrl = relay(input.relayUrl === undefined ? publicRelays[0] : input.relayUrl);
-      seat = await hostGame({ players, hostId: players[0], relayUrl, peerOptions });
+      seat = await hostGame({ players, hostId: players[0], relayUrl, peerOptions, displayName });
     } else if (mode === "guest") {
       const invite = input.invite;
       if (!invite || typeof invite !== "object" || !("seatSecret" in invite) || typeof invite.seatSecret !== "string" ||
         !("hostPublicKey" in invite) || typeof invite.hostPublicKey !== "string" || !("relayUrl" in invite)) throw new Error("Paste a private seat invitation.");
-      seat = await joinGame({ seatSecret: invite.seatSecret, hostPublicKey: invite.hostPublicKey, relayUrl: relay(invite.relayUrl) }, peerOptions);
+      seat = await joinGame({ seatSecret: invite.seatSecret, hostPublicKey: invite.hostPublicKey, relayUrl: relay(invite.relayUrl) }, peerOptions, displayName);
     } else throw new Error("Unknown table mode.");
     const { stationRules, endgame } = seat.board;
     return {
       view: () => ({
-        mode, state: seat.state, rules: { stationRules, endgame },
+        mode, state: seat.state, room: seat.room, rules: { stationRules, endgame },
         connected: "connected" in seat ? seat.connected : true, invites: "invites" in seat ? [...seat.invites] : undefined
       }),
+      setDisplayName: name => seat.setDisplayName(name),
       play: (action, id) => seat.play(action, id), close: () => seat.close()
     };
   }
@@ -112,6 +117,11 @@ export function tableApi() {
       if (!entry) return json({ error: "This local session has ended." }, 404);
       const session = entry.seat;
       if (request.method === "GET" && url.pathname === "/api/state") return json(session.view());
+      if (posting && url.pathname === "/api/profile" && session.setDisplayName) {
+        const { displayName } = await request.json();
+        await session.setDisplayName(profileName(displayName));
+        return json(session.view());
+      }
       if (posting && url.pathname === "/api/practice-cards") {
         if (!session.setUnlimitedCards) return json({ error: "This option is only available in the playground." }, 403);
         const { enabled, revision } = await request.json();
