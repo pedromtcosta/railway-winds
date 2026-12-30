@@ -1,5 +1,5 @@
 # Railway Winds
-A open and free digital game based entirely on Ticket to Ride by Days of Wonder. This is not meant to replace the original game, but to allow for people to play it when they are away from their friends or family and without having to go through a central server. **Absolutely nothing can replace the experience of playing a board game live on a real board, thus I highly reccomend for you to get a physical version of the game and use this one just a replacement when you are away from your playmates.**
+A open and free digital game based entirely on Ticket to Ride by Days of Wonder. This is not meant to replace the original game, but to allow for people to play it when they are away from their friends or family without having to go through a central server. **Absolutely nothing can replace the experience of playing a board game live on a real board, thus I highly reccomend for you to get a physical version of the game and use this one just a replacement when you are away from your playmates.**
 
 ## Setup instructions
 1. Install [Git](https://git-scm.com/install/) and [Bun](https://bun.com/docs/installation);
