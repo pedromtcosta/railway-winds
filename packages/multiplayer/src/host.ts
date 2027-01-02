@@ -1,30 +1,29 @@
-import type { GameOptions } from "@railway-winds/game-engine";
 import type { RTCDataChannel } from "werift";
-import { isRecord, type GameAction } from "./actions";
-import { channelLabel, connectTimeout, createManualPeer, createPeer, reason, send, type PeerOptions } from "./peer";
+import { isRecord, type WireProtocol } from "./protocol";
+import { connectTimeout, createManualPeer, createPeer, reason, send, type PeerOptions } from "./peer";
 import { identity, openMailbox, type SeatInvite, type Signal } from "./signaling";
 import { exchangeTimeout, readReply, signOffer, type ManualOffer } from "./manual";
-import { Table } from "./table";
+import type { GameTable } from "./table";
 import { profileName, type RoomState } from "./room";
 
-/** Start a game in seating order and listen for offers from its invited seats. */
-export async function hostGame(options: {
-  /** Player IDs in opening and turn order, including the host. */
-  players: readonly string[];
+export interface HostOptions {
   /** Seat controlled on this machine. */
   hostId: string;
   /** Host's public display name, independent of their seat ID. */
   displayName?: string;
   /** Omit for manual signaling, or supply a relay reachable by all seats. */
   relayUrl?: string;
-  /** Map, decks and shuffle used by the authoritative engine. */
-  gameOptions?: GameOptions;
   /** ICE settings shared by the host's peer connections. */
   peerOptions?: Partial<PeerOptions>;
-}) {
-  const { players, hostId, relayUrl } = options;
+}
+
+/** Host an initialized game, using the same seats and command ledger as offline play. */
+export async function hostTable<Action, Setup, View extends object, Result extends object, Offer extends string>(
+  wire: WireProtocol<Offer>, table: GameTable<Action, Setup, View, Result>, options: HostOptions) {
+  const { hostId, relayUrl } = options;
+  const { players } = table;
+  const channelLabel = wire.channel;
   if (!players.includes(hostId)) throw new Error("The host needs a seat at the table.");
-  const table = new Table(players, options.gameOptions);
   const room: RoomState = { revision: 0, members: players.map(id => ({
     id, displayName: id === hostId ? profileName(options.displayName ?? "") : "",
     connected: id === hostId, joins: id === hostId ? 1 : 0,
@@ -49,7 +48,7 @@ export async function hostGame(options: {
   const pending = new Map<string, Link>();
   interface Admission { claiming: boolean; nextKey?: string; name?: string; }
   const exchanges = new Map<string, {
-    peer: Link; offer: ManualOffer; admit: (admission: Admission) => void;
+    peer: Link; offer: ManualOffer<Offer>; admit: (admission: Admission) => void;
   }>();
   const active = new Map<string, { peer: Link; channel: RTCDataChannel }>();
   const links = new Set<Link>();
@@ -217,7 +216,7 @@ export async function hostGame(options: {
     return { peer, attach };
   }
 
-  const mailbox = relayUrl !== undefined ? await openMailbox(relayUrl, host.secret, authors(), (sender, offer) => { void accept(sender, offer); }) : undefined;
+  const mailbox = relayUrl !== undefined ? await openMailbox(wire.channel, relayUrl, host.secret, authors(), (sender, offer) => { void accept(sender, offer); }) : undefined;
   function resetSeat(player: string) {
     if (closed || !seats.has(player)) throw new Error("Unknown guest seat.");
     exchanges.delete(player);
@@ -252,7 +251,7 @@ export async function hostGame(options: {
         attach(peer.createDataChannel(channelLabel, { ordered: true }));
         await peer.setLocalDescription(await peer.createOffer());
         if (closed || pending.get(player) !== peer) throw new Error("This invitation has been replaced.");
-        const offer = signOffer({ hostPublicKey: host.pubkey, seatId: seat.inviteKey, player, attempt: crypto.randomUUID(),
+        const offer = signOffer(wire.offerType, { hostPublicKey: host.pubkey, seatId: seat.inviteKey, player, attempt: crypto.randomUUID(),
           returning: !!seat.reconnectKey, expiresAt, sdp: peer.localDescription!.sdp }, host.secret);
         exchanges.set(player, { peer, offer, admit: value => { admission = value; } });
         return { ...offer };
@@ -264,7 +263,7 @@ export async function hostGame(options: {
       if (closed || !exchange || !seat || Date.now() >= exchange.offer.expiresAt || pending.get(player) !== exchange.peer) {
         throw new Error("Create a fresh invitation for this seat.");
       }
-      const reply = readReply(value);
+      const reply = readReply(wire.replyType, value);
       if (reply.player !== player || reply.hostPublicKey !== host.pubkey || reply.seatId !== seat.inviteKey ||
         reply.attempt !== exchange.offer.attempt) throw new Error("This reply belongs to a different invitation.");
       if (seat.reconnectKey ? reply.guestPublicKey !== seat.reconnectKey : !availableKey(reply.guestPublicKey)) {
@@ -278,7 +277,7 @@ export async function hostGame(options: {
     },
     /** Private invitations indexed by player ID. */
     get invites() { return structuredClone(invites); },
-    /** Revoke a claimed seat on every channel and issue a new private invitation for its current hand. */
+    /** Revoke a claimed seat on every channel and issue a new private invitation for it. */
     reissueInvite(player: string) {
       if (closed || !mailbox || !seats.has(player)) throw new Error("Unknown guest seat.");
       if (invites.has(player)) return { ...invites.get(player)! };
@@ -299,7 +298,7 @@ export async function hostGame(options: {
       return () => updates.removeEventListener("change", listener);
     },
     /** Play the local seat using the same validation and notifications as a guest. */
-    play(action: GameAction, id: string = crypto.randomUUID()) {
+    play(action: Action, id: string = crypto.randomUUID()) {
       return submit(hostId, { id, revision: table.revision, action });
     },
     /** Stop accepting moves and release relay and peer sockets. */

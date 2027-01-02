@@ -1,3 +1,4 @@
+import { isRecord } from "@railway-winds/multiplayer";
 import type { Game, RouteBuildResult } from "@railway-winds/game-engine";
 
 /** The moves a seated player may submit to the host. The connection determines the actor. */
@@ -8,11 +9,6 @@ export type GameAction =
   | { type: "buildRoute"; routeId: string; cardIds: string[] }
   | { type: "buildStation"; cityName: string; cardIds: string[] }
   | { type: "resolveUnderground"; extraCardIds: string[] | null };
-
-/** Check an incoming JSON object before reading its fields. */
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 /** Read a list of physical IDs from an incoming move. */
 function ids(value: unknown): value is string[] {

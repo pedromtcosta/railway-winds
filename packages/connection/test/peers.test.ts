@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { hostGame, joinGame, type GameAction } from "@railway-winds/connection";
-import { localRelay, loopback, waitFor } from "./loopback";
+import { localRelay, loopback, waitFor } from "../../multiplayer/test/loopback";
 
 test("two guests use private WebRTC channels, take turns, and resume a draw after reconnecting", async () => {
   const relay = localRelay();

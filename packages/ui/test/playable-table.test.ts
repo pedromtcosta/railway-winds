@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createEuropeTrainCards } from "@railway-winds/game-engine";
 import { createReconnect, type GameAction, type Receipt, type SeatInvite } from "@railway-winds/connection";
-import { localRelay } from "../../connection/test/loopback";
+import { localRelay } from "../../multiplayer/test/loopback";
 import { tableApi } from "../server/sessions";
 import { blank, desk, hand, routes } from "../src/desk";
 import { discardContents, market } from "../src/card-display";

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { hostGame, joinGame, type GameAction, type PlayerState } from "@railway-winds/connection";
 import { europeMap } from "@railway-winds/game-engine/maps";
 import { checkEuropeScoreSheet, ids, payment, seededShuffle } from "../../game-engine/test/europe-playthrough";
-import { localRelay, loopback, waitFor } from "./loopback";
+import { localRelay, loopback, waitFor } from "../../multiplayer/test/loopback";
 
 type Host = Awaited<ReturnType<typeof hostGame>>;
 type Guest = Awaited<ReturnType<typeof joinGame>>;

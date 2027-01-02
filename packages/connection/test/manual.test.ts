@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import { acceptManualOffer, hostGame, Table } from "@railway-winds/connection";
-import { loopback, waitFor } from "./loopback";
+import { loopback, waitFor } from "../../multiplayer/test/loopback";
 
 test("a manual reply admits one invited seat, and a fresh exchange resumes its hand", async () => {
   const host = await hostGame({ hostId: "Ana", players: ["Ben", "Ana", "Cy"], peerOptions: loopback });

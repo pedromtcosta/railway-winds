@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { profileName } from "./room";
+export { roomMessage } from "@railway-winds/multiplayer";
 import type { Board, PlayerState, Receipt } from "./table";
 
 const count = z.int().nonnegative();
@@ -49,12 +49,6 @@ const score = z.object({
 export const receiptMessage = z.object({
   revision: count, route: pendingClaim.extend({ status }).optional(),
 }) satisfies z.ZodType<Receipt>;
-
-export const roomMessage = z.object({
-  revision: count, members: z.object({
-    id, displayName: z.string().transform(profileName), connected: z.boolean(), joins: count,
-  }).array(),
-});
 
 const snapshot = z.object({
   playerId: id, revision: count, phase: z.enum(["opening", "turns", "final-round", "scoring", "finished"]),

@@ -13,16 +13,24 @@
       "name": "@railway-winds/connection",
       "version": "0.0.0",
       "dependencies": {
-        "@noble/curves": "2.4.0",
         "@railway-winds/game-engine": "workspace:*",
-        "nostr-tools": "2.27.0",
-        "werift": "0.29.4",
+        "@railway-winds/multiplayer": "workspace:*",
         "zod": "4.6.7",
       },
     },
     "packages/game-engine": {
       "name": "@railway-winds/game-engine",
       "version": "0.0.0",
+    },
+    "packages/multiplayer": {
+      "name": "@railway-winds/multiplayer",
+      "version": "0.0.0",
+      "dependencies": {
+        "@noble/curves": "2.4.0",
+        "nostr-tools": "2.27.0",
+        "werift": "0.29.4",
+        "zod": "4.6.7",
+      },
     },
     "packages/ui": {
       "name": "@railway-winds/ui",
@@ -54,6 +62,8 @@
     "@railway-winds/connection": ["@railway-winds/connection@workspace:packages/connection"],
 
     "@railway-winds/game-engine": ["@railway-winds/game-engine@workspace:packages/game-engine"],
+
+    "@railway-winds/multiplayer": ["@railway-winds/multiplayer@workspace:packages/multiplayer"],
 
     "@railway-winds/ui": ["@railway-winds/ui@workspace:packages/ui"],
 

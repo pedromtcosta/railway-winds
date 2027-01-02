@@ -1,0 +1,16 @@
+{
+  "name": "@railway-winds/multiplayer",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./room": "./src/room.ts"
+  },
+  "dependencies": {
+    "@noble/curves": "2.4.0",
+    "nostr-tools": "2.27.0",
+    "werift": "0.29.4",
+    "zod": "4.6.7"
+  }
+}

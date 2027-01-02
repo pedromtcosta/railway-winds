@@ -2,6 +2,8 @@
 
 Each player runs Bun locally. The host chooses the seating order and owns the game engine. Each guest receives a private invitation for one seat and a separate reconnect key stays on the accepting guest’s machine.
 
+This package defines Railway Winds moves, private views and receipts. Other games can use the same table and transport through the [multiplayer package](../multiplayer/README.md).
+
 ## Manual exchange
 
 Run `bun install --frozen-lockfile` at the repository root on each machine. The host starts a table and the guests start the join prompt.

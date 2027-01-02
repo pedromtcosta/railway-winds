@@ -2,7 +2,6 @@ import { RTCPeerConnection, type RTCDataChannel, type RTCPeerConnectionConfig } 
 
 /** ICE servers can include an application-provided TURN service for remote tables. */
 export type PeerOptions = Pick<RTCPeerConnectionConfig, "iceServers" | "iceTransportPolicy" | "iceAdditionalHostAddresses" | "iceInterfaceAddresses">;
-export const channelLabel = "railway-winds/2";
 export const connectTimeout = 30_000;
 
 /** Create a WebRTC endpoint whose offer or answer includes all local ICE candidates. */

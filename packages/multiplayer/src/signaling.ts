@@ -1,10 +1,9 @@
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure";
 import { v2 } from "nostr-tools/nip44";
 import { Relay } from "nostr-tools/relay";
-import { isRecord } from "./actions";
+import { isRecord } from "./protocol";
 
 const kind = 21178;
-const topic = "railway-winds/2";
 const lifetimeSeconds = 60;
 
 /** Private, single-use invitation for one seat in one running game. Share it only with that player. */
@@ -58,7 +57,7 @@ interface Negotiation {
 export type Signal = Negotiation | { attempt: string; type: "redeemed" | "use-reconnect" };
 
 /** Subscribe to signed, encrypted SDP from the other participants, then publish to the same relay. */
-export async function openMailbox(url: string, secret: Uint8Array, authors: string[],
+export async function openMailbox(topic: string, url: string, secret: Uint8Array, authors: string[],
   receive: (sender: string, signal: Signal) => void) {
   const pubkey = getPublicKey(secret);
   const relay = await Relay.connect(url, { enableReconnect: true, timeout: 8000 });
